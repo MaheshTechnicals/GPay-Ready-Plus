@@ -37,7 +37,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -358,6 +360,7 @@ fun AppSheet(
     onDismiss: () -> Unit,
     title: String? = null,
     subtitle: String? = null,
+    scrollable: Boolean = true,
     content: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -384,7 +387,10 @@ fun AppSheet(
                     }
                 }
             }
-            content(close)
+            // Tall content (big fonts, landscape, small phones) scrolls inside the sheet instead of being
+            // clipped. Sheets that host their own lazy list opt out and manage scrolling themselves.
+            if (scrollable) Column(Modifier.verticalScroll(rememberScrollState())) { content(close) }
+            else content(close)
         }
         // The sheet is its own window, so it carries its own snackbar host (same state as the screen's).
         NotifyHost(notifier.host, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())

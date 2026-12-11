@@ -34,11 +34,21 @@ object OverlayApps {
                     val ai = pi.applicationInfo ?: return@runCatching null
                     val declares = pi.requestedPermissions?.contains(Manifest.permission.SYSTEM_ALERT_WINDOW) == true
                     val system = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                    if (declares && !system) GpayFix.AppItem(pkg, pm.getApplicationLabel(ai).toString()) else null
+                    if (declares && !system && overlayAllowed(ctx, ai.uid, pkg)) {
+                        GpayFix.AppItem(pkg, pm.getApplicationLabel(ai).toString())
+                    } else null
                 }.getOrNull()
             }
             .sortedBy { it.label.lowercase() }
     }.getOrDefault(emptyList())
+
+    /** True if "Display over other apps" is actually switched ON for the app (not just declared).
+     *  If the OS won't tell us, assume yes so nothing is hidden from the user. */
+    private fun overlayAllowed(ctx: Context, uid: Int, pkg: String): Boolean = runCatching {
+        val ops = ctx.getSystemService(android.app.AppOpsManager::class.java) ?: return true
+        @Suppress("DEPRECATION")
+        ops.unsafeCheckOpNoThrow("android:system_alert_window", uid, pkg) == android.app.AppOpsManager.MODE_ALLOWED
+    }.getOrDefault(true)
 
     /** The "Display over other apps" toggle screen for one app (one tap to turn it off). */
     fun settingsIntent(pkg: String): Intent =

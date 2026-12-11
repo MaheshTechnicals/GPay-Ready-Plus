@@ -48,7 +48,8 @@ class GpayWatchService : Service() {
 
     private val poll = object : Runnable {
         override fun run() {
-            tick()
+            // An exception here would take the whole app process down, so never let one escape.
+            runCatching { tick() }
             handler.postDelayed(this, 1500)
         }
     }
@@ -56,7 +57,7 @@ class GpayWatchService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForegroundSafe()
+        if (!startForegroundSafe()) { stopSelf(); return START_NOT_STICKY }
         if (thread == null) {
             thread = HandlerThread("gpaywatch").apply { start() }
             handler = Handler(thread!!.looper)
@@ -130,7 +131,8 @@ class GpayWatchService : Service() {
         }
     }
 
-    private fun startForegroundSafe() {
+    /** Promote to foreground; false if the OS refuses (e.g. a background restart it won't allow). */
+    private fun startForegroundSafe(): Boolean {
         val mgr = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             mgr.createNotificationChannel(
@@ -143,11 +145,13 @@ class GpayWatchService : Service() {
             .setSmallIcon(R.drawable.ic_launcher_fg)
             .setOngoing(true)
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(1, n)
-        }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(1, n)
+            }
+        }.isSuccess
     }
 
     override fun onDestroy() {

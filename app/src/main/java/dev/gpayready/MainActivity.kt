@@ -85,11 +85,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -137,6 +139,9 @@ private fun Root() {
     val notifier = rememberNotifier(host)
     var onboarding by remember { mutableStateOf(!GpayFix.onboarded(ctx)) }
 
+    // Re-opened from the info button: back returns to the app instead of closing it.
+    androidx.activity.compose.BackHandler(enabled = onboarding && GpayFix.onboarded(ctx)) { onboarding = false }
+
     CompositionLocalProvider(LocalNotifier provides notifier) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Crossfade(onboarding, animationSpec = tween(320), label = "root") { showing ->
@@ -162,7 +167,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     val notify = LocalNotifier.current
     var tick by remember { mutableIntStateOf(0) }
     var autoOn by remember { mutableStateOf(GpayFix.autoEnabled(ctx)) }
-    var pendingAuto by remember { mutableStateOf(false) }
+    var pendingAuto by rememberSaveable { mutableStateOf(false) }
     var debugOn by remember { mutableStateOf(GpayFix.debugMode(ctx)) }
 
     var showPicker by remember { mutableStateOf(false) }
@@ -174,7 +179,11 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     var tileSheetPkg by remember { mutableStateOf<String?>(null) }
     var pendingImagePkg by remember { mutableStateOf<String?>(null) }
 
-    val overlaySuspects = remember { OverlayApps.suspects(ctx) }
+    var overlayVersion by remember { mutableIntStateOf(0) }
+    val overlaySuspects by androidx.compose.runtime.produceState(emptyList<GpayFix.AppItem>(), overlayVersion) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { OverlayApps.suspects(ctx) }
+    }
+    val usageOk = remember(tick) { GpayFix.hasUsageAccess(ctx) }
     val granted = remember(tick) { GpayFix.isWriteGranted(ctx) }
     val pay = remember(tick) { GpayFix.payState(ctx) }
     val targets = remember(tick) { GpayFix.targetPackages(ctx) }
@@ -197,6 +206,8 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     LaunchedEffect(Unit) {
         while (true) {
             delay(1500); tick++
+            // Overlay permissions change in another screen; look again every ~15s.
+            if (tick % 10 == 0) overlayVersion++
             if (GpayFix.debugMode(ctx)) runCatching { DebugStatus.post(ctx) }
             // Back from the Usage Access screen with the permission granted → finish turning Auto on.
             if (pendingAuto && GpayFix.hasUsageAccess(ctx)) {
@@ -238,7 +249,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     tileSheetPkg?.let { pkg ->
         TileIconSheet(pkg, onConfirm = { spec -> addTileForApp(ctx, pkg, spec, notify) }, onDismiss = { tileSheetPkg = null })
     }
-    if (showOverlay) OverlaySheet(overlaySuspects, onDismiss = { showOverlay = false })
+    if (showOverlay) OverlaySheet(overlaySuspects, onDismiss = { showOverlay = false; overlayVersion++ })
     if (showAudit) A11yAuditSheet(granted, onChanged = { tick++ }, onDismiss = { showAudit = false })
     if (showRestart) RestartSheet(onDismiss = { showRestart = false })
     if (showSetup) SetupSheet(granted, onDismiss = { showSetup = false })
@@ -265,8 +276,22 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                         targets.forEach { pkg ->
                             androidx.compose.runtime.key(pkg) {
                                 AppCard(
-                                    pkg = pkg, tick = tick, autoOn = autoOn,
-                                    onRun = { GpayFix.runFixFor(ctx, pkg); tick++ },
+                                    pkg = pkg, tick = tick, autoOn = autoOn && usageOk,
+                                    onRun = {
+                                        when {
+                                            !granted -> {
+                                                notify.show("Finish the one-time setup first", NoteKind.Warning)
+                                                showSetup = true
+                                            }
+                                            ctx.packageManager.getLaunchIntentForPackage(pkg) == null ->
+                                                notify.show("${GpayFix.labelFor(ctx, pkg)} isn't installed", NoteKind.Warning)
+                                            else -> {
+                                                GpayFix.runFixFor(ctx, pkg)
+                                                if (!autoOn) notify.show("Switched off. Turn on Auto restore to bring it back.", NoteKind.Info)
+                                            }
+                                        }
+                                        tick++
+                                    },
                                     onAddHome = { homeSheetPkg = pkg },
                                     onAddTile = { tileSheetPkg = pkg },
                                     onToggleRestore = { on ->
@@ -278,11 +303,9 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                                     },
                                     onNeedAuto = { enableAuto() },
                                     onRemove = {
-                                        val before = GpayFix.targetPackages(ctx)
-                                        GpayFix.removeTarget(ctx, pkg); tick++
-                                        notify.show(
-                                            "Removed ${GpayFix.labelFor(ctx, pkg)}", NoteKind.Info, "Undo",
-                                        ) { GpayFix.setTargetPackages(ctx, before); tick++ }
+                                        val name = GpayFix.labelFor(ctx, pkg)
+                                        val undo = GpayFix.removeTarget(ctx, pkg); tick++
+                                        notify.show("Removed $name", NoteKind.Info, "Undo") { undo(); tick++ }
                                     },
                                 )
                             }
@@ -300,9 +323,13 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                 Panel {
                     ListRow(
                         "Auto restore",
-                        subtitle = if (autoOn) "Accessibility comes back when you close a selected app"
-                        else "Switch services back on automatically after you pay",
+                        subtitle = when {
+                            autoOn && !usageOk -> "Usage Access was turned off. Tap to allow it again."
+                            autoOn -> "Accessibility comes back when you close a selected app"
+                            else -> "Switch services back on automatically after you pay"
+                        },
                         leading = { GlyphTile(Icons.Filled.Refresh) },
+                        onClick = if (autoOn && !usageOk) ({ enableAuto() }) else null,
                         trailing = {
                             AppSwitch(autoOn, { on ->
                                 if (on) enableAuto()
@@ -524,7 +551,14 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> U
             }
 
             if (granted) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
+                val bigText = LocalConfiguration.current.fontScale > 1.3f
+                if (bigText) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
+                        StateChip("Accessibility", pay.a11yOn, Modifier.fillMaxWidth())
+                        StateChip("Dev options", pay.devOn, Modifier.fillMaxWidth())
+                        StateChip("USB debug", pay.usbOn, Modifier.fillMaxWidth())
+                    }
+                } else Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
                     StateChip("Accessibility", pay.a11yOn, Modifier.weight(1f))
                     StateChip("Dev options", pay.devOn, Modifier.weight(1f))
                     StateChip("USB debug", pay.usbOn, Modifier.weight(1f))
@@ -557,7 +591,7 @@ private fun StateChip(label: String, on: Boolean, modifier: Modifier = Modifier)
             }
             Text(
                 label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
             )
         }
     }
@@ -620,7 +654,12 @@ private fun AppCard(
 
             PrimaryButton("Run fix and open", onRun, icon = Icons.Filled.PlayArrow)
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            if (LocalConfiguration.current.fontScale > 1.3f) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    TonalButton("Home screen", onAddHome, Modifier.fillMaxWidth(), Icons.Filled.Home)
+                    TonalButton("Quick tile", onAddTile, Modifier.fillMaxWidth(), Icons.Filled.Star)
+                }
+            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 TonalButton("Home screen", onAddHome, Modifier.weight(1f), Icons.Filled.Home)
                 TonalButton("Quick tile", onAddTile, Modifier.weight(1f), Icons.Filled.Star)
             }
@@ -675,8 +714,17 @@ private fun addTileForApp(ctx: Context, pkg: String, spec: String, notify: Notif
     val label = GpayFix.labelFor(ctx, pkg)
     runCatching {
         ctx.getSystemService(android.app.StatusBarManager::class.java)?.requestAddTileService(
-            SlotTileService.componentFor(ctx, slot), label, TileIcons.forSlot(ctx, slot), {}, {},
-        )
+            SlotTileService.componentFor(ctx, slot), label, TileIcons.forSlot(ctx, slot),
+            ContextCompat.getMainExecutor(ctx),
+        ) { result ->
+            when (result) {
+                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
+                    notify.show("Tile added to Quick Settings", NoteKind.Success)
+                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                    notify.show("Tile updated", NoteKind.Success)
+                else -> notify.show("Tile not added. You can add it from the Quick Settings edit screen.", NoteKind.Info)
+            }
+        }
     }.onFailure { notify.show("Add the tile from the Quick Settings edit screen", NoteKind.Info) }
 }
 

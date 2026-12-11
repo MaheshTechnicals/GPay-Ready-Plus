@@ -88,5 +88,15 @@ object A11yAudit {
         return control.size
     }
 
-    fun controllingCount(ctx: Context): Int = services(ctx).count { it.enabled && it.tier == Tier.CONTROL }
+    /** Cheap count for the home screen (polled every couple of seconds): no label loading. */
+    fun controllingCount(ctx: Context): Int = runCatching {
+        val am = ctx.getSystemService(AccessibilityManager::class.java) ?: return 0
+        val on = enabledSet(ctx).map { it.lowercase() }.toSet()
+        if (on.isEmpty()) return 0
+        am.installedAccessibilityServiceList.count { info ->
+            val si = info.resolveInfo?.serviceInfo ?: return@count false
+            ComponentName(si.packageName, si.name).flattenToString().lowercase() in on &&
+                info.capabilities and CONTROL_MASK != 0
+        }
+    }.getOrDefault(0)
 }

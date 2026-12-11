@@ -17,8 +17,16 @@ object DebugStatus {
     private const val CH = "pay_ready"
     private const val NID = 4242
 
+    private var lastKey = ""
+    private var lastAt = 0L
+
     fun post(ctx: Context, ongoing: Boolean = true) {
         val s = GpayFix.payState(ctx)
+        // The screen polls this every couple of seconds; only touch the notification when it changed.
+        val key = "${s.a11yOn}${s.devOn}${s.usbOn}$ongoing"
+        val now = System.currentTimeMillis()
+        if (key == lastKey && now - lastAt < 60_000) return
+        lastKey = key; lastAt = now
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
@@ -54,6 +62,7 @@ object DebugStatus {
     }
 
     fun clear(ctx: Context) {
+        lastKey = ""
         runCatching { ctx.getSystemService(NotificationManager::class.java)?.cancel(NID) }
     }
 }

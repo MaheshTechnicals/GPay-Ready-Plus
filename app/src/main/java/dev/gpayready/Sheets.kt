@@ -45,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -151,6 +152,8 @@ fun AppPickerSheet(selected: List<String>, onDone: (List<String>) -> Unit, onDis
         value = withContext(Dispatchers.Default) { GpayFix.launchableApps(ctx) }
     }
     val picked = remember { mutableStateListOf<String>().apply { addAll(selected) } }
+    // A saved app that has since been uninstalled isn't listed, so it can't be unticked — drop it.
+    LaunchedEffect(apps) { apps?.let { list -> val known = list.map { it.pkg }.toSet(); picked.removeAll { it !in known } } }
     var query by remember { mutableStateOf("") }
     // Chosen apps float to the top when the sheet opens; the order then stays put while tapping.
     val ordered by remember(apps) {
@@ -161,7 +164,7 @@ fun AppPickerSheet(selected: List<String>, onDone: (List<String>) -> Unit, onDis
         if (query.isBlank()) all else all.filter { it.label.contains(query, true) || it.pkg.contains(query, true) }
     } }
 
-    AppSheet(onDismiss, "Choose apps", "Pick the apps that should run with accessibility off.") { close ->
+    AppSheet(onDismiss, "Choose apps", "Pick the apps that should run with accessibility off.", scrollable = false) { close ->
         SearchField(query, { query = it }, "Search apps", Modifier.padding(horizontal = Space.xl))
         Spacer(Modifier.size(Space.sm))
         Box(Modifier.weight(1f, fill = false).heightIn(min = 240.dp)) {
@@ -250,8 +253,9 @@ fun HomeIconSheet(pkg: String, onPickImage: () -> Unit, onChosen: (Bitmap?) -> U
             )
         } else {
             Panel(Modifier.padding(horizontal = Space.gutter).padding(bottom = Space.xl)) {
-                LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(packs, key = { it.pkg }) { pack ->
+                Column {
+                    packs.forEachIndexed { idx, pack ->
+                        if (idx > 0) RowDivider()
                         ListRow(
                             pack.label, leading = { AppAvatar(pack.pkg, 40.dp) }, trailing = { Chevron() },
                             onClick = {
@@ -384,8 +388,9 @@ fun OverlaySheet(apps: List<GpayFix.AppItem>, onDismiss: () -> Unit) {
         "With “Display over other apps” on, these can make Google Pay refuse to run. Android only lets you switch the permission off yourself.",
     ) { close ->
         Panel(Modifier.padding(horizontal = Space.gutter)) {
-            LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                items(apps, key = { it.pkg }) { app ->
+            Column {
+                apps.forEachIndexed { idx, app ->
+                    if (idx > 0) RowDivider()
                     ListRow(
                         app.label, subtitle = app.pkg,
                         leading = { AppAvatar(app.pkg, 40.dp) },
@@ -502,8 +507,8 @@ fun A11yAuditSheet(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Uni
                 )
             } else {
                 Panel {
-                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                        items(svcs, key = { it.component }) { sv ->
+                    Column {
+                        svcs.forEachIndexed { idx, sv ->
                             ListRow(
                                 sv.label,
                                 leading = {
@@ -539,7 +544,7 @@ fun A11yAuditSheet(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Uni
                                     }
                                 },
                             )
-                            RowDivider()
+                            if (idx < svcs.lastIndex) RowDivider()
                         }
                     }
                 }

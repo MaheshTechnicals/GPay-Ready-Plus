@@ -43,23 +43,40 @@ object GpayFix {
 
     /** The apps the fix targets + the automation watches (default [Google Pay]; user can pick several). */
     fun targetPackages(ctx: Context): List<String> {
-        val raw = prefs(ctx).getString(KEY_TARGETS, null)
-        if (!raw.isNullOrBlank()) return raw.split("\n").filter { it.isNotBlank() }
+        // The key being present (even if empty) means the user chose their own list; only a fresh
+        // install, which has never saved one, falls back to Google Pay.
+        if (prefs(ctx).contains(KEY_TARGETS)) {
+            return prefs(ctx).getString(KEY_TARGETS, "").orEmpty().split("\n").filter { it.isNotBlank() }
+        }
         // migrate the old single-app setting
         return listOf(prefs(ctx).getString(KEY_TARGET, GPAY).orEmpty().ifBlank { GPAY })
     }
 
     fun setTargetPackages(ctx: Context, pkgs: List<String>) {
-        val clean = pkgs.distinct().filter { it.isNotBlank() }.ifEmpty { listOf(GPAY) }
+        val clean = pkgs.distinct().filter { it.isNotBlank() }
+        val dropped = targetPackages(ctx).filterNot { it in clean }
         prefs(ctx).edit().putString(KEY_TARGETS, clean.joinToString("\n")).apply()
+        dropped.forEach { releaseApp(ctx, it) }
     }
 
-    /** Remove one app from the selection (from its card's ×), freeing its QS-tile slot and clearing
-     *  its per-app restore override. If it was the last one, the selection falls back to Google Pay. */
-    fun removeTarget(ctx: Context, pkg: String) {
-        setTargetPackages(ctx, targetPackages(ctx).filterNot { it == pkg })
+    /** Free what an app that left the list was holding: its tile slot, icon and restore override. */
+    private fun releaseApp(ctx: Context, pkg: String) {
         for (i in 0 until TILE_SLOTS) if (tileSlotApp(ctx, i) == pkg) { setTileSlotApp(ctx, i, null); setTileIcon(ctx, i, "") }
         setRestoreOnClose(ctx, pkg, true)
+    }
+
+    /** Remove one app from the selection, freeing its QS-tile slot and clearing its per-app restore
+     *  override. Returns a function that puts everything back exactly as it was (for an Undo). */
+    fun removeTarget(ctx: Context, pkg: String): () -> Unit {
+        val list = targetPackages(ctx)
+        val slots = (0 until TILE_SLOTS).filter { tileSlotApp(ctx, it) == pkg }.map { it to tileIcon(ctx, it) }
+        val restore = restoreOnClose(ctx, pkg)
+        setTargetPackages(ctx, list.filterNot { it == pkg })
+        return {
+            setTargetPackages(ctx, list)
+            slots.forEach { (slot, icon) -> setTileSlotApp(ctx, slot, pkg); setTileIcon(ctx, slot, icon) }
+            setRestoreOnClose(ctx, pkg, restore)
+        }
     }
 
     /** The app the one-tap fix opens (the first selected). */
@@ -86,6 +103,7 @@ object GpayFix {
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         pm.queryIntentActivities(main, 0)
             .map { AppItem(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
+            .filter { it.pkg != ctx.packageName }
             .distinctBy { it.pkg }
             .sortedBy { it.label.lowercase() }
     }.getOrDefault(emptyList())
@@ -172,6 +190,10 @@ object GpayFix {
         if (pkg != null) e.putString(KEY_FIX_PKG, pkg)
         e.apply()
     }
+    /** After a reboot a "pending" fix is stale: the user may have restarted on purpose to clear Google
+     *  Pay's latch and wants accessibility to STAY off until they have paid. Forget the marker (the saved
+     *  service list stays), so only opening a target app again re-arms the restore. */
+    fun forgetPendingFix(ctx: Context) = clearFix(ctx)
     private fun clearFix(ctx: Context) = prefs(ctx).edit().remove(KEY_FIX_AT).remove(KEY_FIX_PKG).apply()
 
     /** Union of two colon-separated service lists, keeping order and dropping blanks/duplicates. */
