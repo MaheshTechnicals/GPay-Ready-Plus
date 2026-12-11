@@ -276,7 +276,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
 
     // ---- sections ----
     val statusSection: @Composable () -> Unit = {
-        Reveal(0) { StatusHero(granted, pay, onSetup = { showSetup = true }) }
+        Reveal(0) { StatusHero(granted, pay, onSetup = { showSetup = true }, onRestart = { showRestart = true }) }
     }
 
     val appsSection: @Composable () -> Unit = {
@@ -587,7 +587,7 @@ private fun Chevron() {
 private enum class Readiness { NeedsSetup, NotReady, Ready }
 
 @Composable
-private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> Unit) {
+private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> Unit, onRestart: () -> Unit) {
     val s = MaterialTheme.status
     val state = when {
         !granted -> Readiness.NeedsSetup
@@ -629,8 +629,10 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> U
                         )
                         Text(
                             when (st) {
-                                Readiness.Ready -> "Everything Google Pay checks is off."
-                                Readiness.NotReady -> "Run an app below to switch it off."
+                                Readiness.Ready -> "Accessibility, Developer options and USB debugging are off."
+                                Readiness.NotReady -> "Still on: " + listOfNotNull(
+                                    "Accessibility".takeIf { pay.a11yOn }, "Developer options".takeIf { pay.devOn }, "USB debugging".takeIf { pay.usbOn },
+                                ).joinToString(" · ")
                                 Readiness.NeedsSetup -> "Grant one permission over adb so the app can switch things off."
                             },
                             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp),
@@ -651,6 +653,25 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> U
                     StateChip("Accessibility", pay.a11yOn, Modifier.weight(1f))
                     StateChip("Dev options", pay.devOn, Modifier.weight(1f))
                     StateChip("USB debug", pay.usbOn, Modifier.weight(1f))
+                }
+                // The one thing the three chips can't show: Google Pay may still remember an earlier block.
+                if (state == Readiness.Ready) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+                            .pressable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRestart),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Still blocked? Restart once to clear Google Pay's saved check.",
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                        )
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp))
+                    }
+                } else {
+                    Text(
+                        "Tap Run fix on an app below, and everything switches off before it opens.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             } else {
                 dev.gpayready.CommandBlock()
