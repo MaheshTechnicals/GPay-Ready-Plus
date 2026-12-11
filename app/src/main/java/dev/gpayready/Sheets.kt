@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,10 +60,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.gpayready.ui.Accent
 import dev.gpayready.ui.AppAvatar
+import dev.gpayready.ui.Appearance
+import dev.gpayready.ui.ThemeMode
+import dev.gpayready.ui.swatch
 import dev.gpayready.ui.AppSheet
 import dev.gpayready.ui.AppSwitch
 import dev.gpayready.ui.GlyphTile
@@ -422,7 +428,7 @@ fun RestartSheet(onDismiss: () -> Unit) {
             Step(2, "Restart the phone. This is the only thing that forces a fresh check.")
             Step(3, "Open Google Pay and pay before turning those services back on.")
             Text(
-                "Force-stopping Google Play services does not clear it on version 356. It only helps older versions.",
+                "Force-stopping Google Play services does not clear it on version 356. A “device doesn't meet security standards” message is a different check (Play Integrity) that this app can't change.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             TonalButton(
@@ -572,6 +578,67 @@ fun A11yAuditSheet(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Uni
             TextButton(onClick = { close() }, Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(bottom = Space.sm)) {
                 Text("Close", style = MaterialTheme.typography.labelLarge)
             }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Appearance
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+fun AppearanceSheet(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val accents = remember { Accent.entries.filter { !it.dynamic || android.os.Build.VERSION.SDK_INT >= 31 } }
+    AppSheet(onDismiss, title = "Appearance", subtitle = "Choose how GPay Ready looks.") { close ->
+        Column(Modifier.padding(horizontal = Space.lg)) {
+            Text("Theme", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                ThemeMode.entries.forEach { m ->
+                    val on = Appearance.mode == m
+                    val bg by animateColorAsState(
+                        if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest, tween(200), label = "mode",
+                    )
+                    val fg by animateColorAsState(
+                        if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, tween(200), label = "modeFg",
+                    )
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(bg)
+                            .pressable(role = Role.RadioButton, onClick = { Appearance.set(ctx, m) }),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(m.label, style = MaterialTheme.typography.labelLarge, color = fg) }
+                }
+            }
+            Spacer(Modifier.height(Space.lg))
+            Text("Accent colour", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(Space.sm))
+            accents.chunked(5).forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(bottom = Space.sm), horizontalArrangement = Arrangement.SpaceBetween) {
+                    row.forEach { a ->
+                        val on = Appearance.accent == a
+                        Column(
+                            Modifier.width(56.dp).pressable(role = Role.RadioButton, onClick = { Appearance.set(ctx, a) }),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                Modifier.size(48.dp).clip(CircleShape).background(a.swatch())
+                                    .then(if (on) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (on) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
+                            Text(
+                                a.label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                    // Keep the last row's swatches left-aligned on the same grid.
+                    repeat(5 - row.size) { Spacer(Modifier.width(56.dp)) }
+                }
+            }
+            Spacer(Modifier.height(Space.md))
+            PrimaryButton("Done", close)
         }
     }
 }

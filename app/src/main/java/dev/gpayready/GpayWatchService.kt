@@ -6,7 +6,9 @@ import android.app.NotificationManager
 import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -50,7 +52,25 @@ class GpayWatchService : Service() {
         override fun run() {
             // An exception here would take the whole app process down, so never let one escape.
             runCatching { tick() }
-            handler.postDelayed(this, 1500)
+            // Fast while a target app is in front or a restore is pending; relaxed otherwise.
+            handler.postDelayed(this, if (busy()) FAST_MS else IDLE_MS)
+        }
+    }
+
+    /** True when the next few seconds matter: we're in a target app, about to restore, or a fix is pending. */
+    private fun busy(): Boolean {
+        val fg = currentFg
+        return armed || (fg != null && GpayFix.isTarget(this, fg)) || GpayFix.fixActiveAt(applicationContext) != 0L
+    }
+
+    /** No point polling while the screen is off — nothing can come to the foreground. Pause, and catch
+     *  up (the event query looks back) the moment the screen turns on. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            if (!::handler.isInitialized) return
+            handler.removeCallbacks(poll)
+            if (i?.action == Intent.ACTION_SCREEN_ON) handler.post(poll)
+            // SCREEN_OFF: stay paused. A pending restore still runs on the next screen-on.
         }
     }
 
@@ -65,7 +85,13 @@ class GpayWatchService : Service() {
             // in front (it otherwise has no idea and would never restore).
             lastQuery = System.currentTimeMillis() - 10 * 60_000L
             lastTargetAt = System.currentTimeMillis()
-            handler.post(poll)
+            runCatching {
+                registerReceiver(screenReceiver, IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
+                })
+            }
+            val pm = getSystemService(android.os.PowerManager::class.java)
+            if (pm == null || pm.isInteractive) handler.post(poll)
         }
         return START_STICKY
     }
@@ -140,9 +166,11 @@ class GpayWatchService : Service() {
             )
         }
         val n = Notification.Builder(this, CH)
-            .setContentTitle("GPay Ready — auto")
-            .setContentText("Accessibility off only while Google Pay is open")
-            .setSmallIcon(R.drawable.ic_launcher_fg)
+            .setContentTitle("Auto restore is on")
+            .setContentText("Your accessibility services return when you close a selected app")
+            .setSmallIcon(R.drawable.ic_stat_sync)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .build()
         return runCatching {
@@ -156,6 +184,7 @@ class GpayWatchService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        runCatching { unregisterReceiver(screenReceiver) }
         runCatching { if (::handler.isInitialized) handler.removeCallbacks(poll) }
         thread?.quitSafely()
         thread = null
@@ -163,6 +192,8 @@ class GpayWatchService : Service() {
 
     companion object {
         private const val CH = "gpay_auto"
+        private const val FAST_MS = 1500L
+        private const val IDLE_MS = 3000L
         /** Wait this long after Google Pay leaves the foreground before restoring accessibility, so a
          *  brief mid-payment background (OTP app, bank redirect) doesn't restore early and re-block. */
         private const val RESTORE_DELAY_MS = 4000L

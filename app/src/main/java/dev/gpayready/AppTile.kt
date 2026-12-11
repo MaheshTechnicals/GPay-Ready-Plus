@@ -87,7 +87,7 @@ object TileIcons {
         }
         val pkg = GpayFix.tileSlotApp(ctx, slot)
         if (!pkg.isNullOrBlank()) appIconBitmap(ctx, pkg)?.let { return Icon.createWithBitmap(it) }
-        return Icon.createWithResource(ctx, R.drawable.ic_launcher_fg)
+        return Icon.createWithResource(ctx, R.drawable.ic_stat_shield)
     }
 
     /** Draw an emoji / Unicode glyph centered on a transparent square bitmap. */

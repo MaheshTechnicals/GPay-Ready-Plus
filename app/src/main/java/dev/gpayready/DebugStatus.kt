@@ -35,25 +35,31 @@ object DebugStatus {
                 },
             )
         }
-        fun tick(off: Boolean) = if (off) "Off" else "ON"
-        val short = "Accessibility ${tick(!s.a11yOn)}  ·  Developer options ${tick(!s.devOn)}  ·  USB debugging ${tick(!s.usbOn)}"
-        val title = if (s.ready) "Ready to pay" else "Not ready yet"
-        val detail = buildString {
-            appendLine("Accessibility: ${tick(!s.a11yOn)}")
-            appendLine("Developer options: ${tick(!s.devOn)}")
-            appendLine("USB debugging: ${tick(!s.usbOn)}")
-            append(if (s.ready) "\nEverything is off. Safe to pay." else "\nSwitch off whatever still says ON before paying.")
+        val items = listOf(
+            Triple("Accessibility", s.a11yOn, "Accessibility"),
+            Triple("Developer options", s.devOn, "Developer options"),
+            Triple("USB debugging", s.usbOn, "USB debugging"),
+        )
+        val stillOn = items.filter { it.second }.map { it.first }
+        val title = if (s.ready) "Ready to pay" else "Not ready to pay yet"
+        val short = if (s.ready) "Accessibility, developer options and USB debugging are off"
+        else "Still on: " + stillOn.joinToString(", ")
+        val inbox = Notification.InboxStyle().setBigContentTitle(title).also { st ->
+            items.forEach { (name, on, _) -> st.addLine(if (on) "\u25CF  $name is ON" else "\u2713  $name is off") }
         }
         val pi = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = Notification.Builder(ctx, CH)
-            .setSmallIcon(R.drawable.ic_launcher_fg)
+            .setSmallIcon(R.drawable.ic_stat_shield)
             .setContentTitle(title)
             .setContentText(short)
             .setColor(if (s.ready) 0xFF1B6B45.toInt() else 0xFF8A5100.toInt())
-            .setStyle(Notification.BigTextStyle().bigText(detail))
+            .setStyle(inbox)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setShowWhen(false)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(pi)
             .setOnlyAlertOnce(true)
             .setOngoing(ongoing)

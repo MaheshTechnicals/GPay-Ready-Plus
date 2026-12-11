@@ -26,7 +26,9 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -52,6 +54,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
@@ -70,7 +73,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -99,8 +102,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import dev.gpayready.ui.AppAvatar
 import dev.gpayready.ui.AppSwitch
+import dev.gpayready.ui.Appearance
 import dev.gpayready.ui.GPayTheme
 import dev.gpayready.ui.GlyphTile
+import dev.gpayready.ui.PaletteIcon
 import dev.gpayready.ui.ListRow
 import dev.gpayready.ui.LocalNotifier
 import dev.gpayready.ui.NoteKind
@@ -117,6 +122,7 @@ import dev.gpayready.ui.TonalButton
 import dev.gpayready.ui.pressable
 import dev.gpayready.ui.rememberNotifier
 import dev.gpayready.ui.status
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import java.io.File
 
@@ -175,6 +181,9 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     var showAudit by remember { mutableStateOf(false) }
     var showRestart by remember { mutableStateOf(false) }
     var showSetup by remember { mutableStateOf(false) }
+    var showAppearance by remember { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = showSettings) { showSettings = false }
     var homeSheetPkg by remember { mutableStateOf<String?>(null) }
     var tileSheetPkg by remember { mutableStateOf<String?>(null) }
     var pendingImagePkg by remember { mutableStateOf<String?>(null) }
@@ -203,15 +212,20 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
 
     LaunchedEffect(tick) { GpayFix.rememberIfOn(ctx) }
     // Keep the status live (it can change from the automation / tile / another app).
+    // Only while the screen is actually visible — a stopped activity must not keep waking the CPU.
+    val lifecycle = (ctx as androidx.activity.ComponentActivity).lifecycle
     LaunchedEffect(Unit) {
-        while (true) {
-            delay(1500); tick++
-            // Overlay permissions change in another screen; look again every ~15s.
-            if (tick % 10 == 0) overlayVersion++
-            if (GpayFix.debugMode(ctx)) runCatching { DebugStatus.post(ctx) }
-            // Back from the Usage Access screen with the permission granted → finish turning Auto on.
-            if (pendingAuto && GpayFix.hasUsageAccess(ctx)) {
-                if (enableAuto()) notify.show("Auto restore is on", NoteKind.Success)
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                tick++
+                // Overlay permissions change in another screen; look again every ~16s.
+                if (tick % 8 == 0) overlayVersion++
+                if (GpayFix.debugMode(ctx)) runCatching { DebugStatus.post(ctx) }
+                // Back from the Usage Access screen with the permission granted → finish turning Auto on.
+                if (pendingAuto && GpayFix.hasUsageAccess(ctx)) {
+                    if (enableAuto()) notify.show("Auto restore is on", NoteKind.Success)
+                }
+                delay(2000)
             }
         }
     }
@@ -253,8 +267,9 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     if (showAudit) A11yAuditSheet(granted, onChanged = { tick++ }, onDismiss = { showAudit = false })
     if (showRestart) RestartSheet(onDismiss = { showRestart = false })
     if (showSetup) SetupSheet(granted, onDismiss = { showSetup = false })
+    if (showAppearance) AppearanceSheet(onDismiss = { showAppearance = false })
 
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
 
     // ---- sections ----
     val statusSection: @Composable () -> Unit = {
@@ -419,11 +434,27 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                     )
                     RowDivider()
                     ListRow(
+                        "Appearance",
+                        subtitle = "${Appearance.mode.label} theme · ${Appearance.accent.label}",
+                        leading = { GlyphTile(PaletteIcon) },
+                        trailing = { Chevron() },
+                        onClick = { showAppearance = true },
+                    )
+                    RowDivider()
+                    ListRow(
                         "One-time setup",
                         subtitle = if (granted) "Permission granted" else "Needed once, over adb",
                         leading = { GlyphTile(Icons.Filled.Settings) },
                         trailing = { Chevron() },
                         onClick = { showSetup = true },
+                    )
+                    RowDivider()
+                    ListRow(
+                        "How it works",
+                        subtitle = "Replay the quick intro",
+                        leading = { GlyphTile(Icons.Filled.Info) },
+                        trailing = { Chevron() },
+                        onClick = onHowItWorks,
                     )
                     RowDivider()
                     ListRow(
@@ -442,10 +473,15 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            LargeTopAppBar(
-                title = { Text("GPay Ready") },
+            TopAppBar(
+                title = { AnimatedContent(if (showSettings) "Settings" else "GPay Ready", transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "barTitle") { Text(it) } },
+                navigationIcon = {
+                    if (showSettings) IconButton(onClick = { showSettings = false }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                    }
+                },
                 actions = {
-                    IconButton(onClick = onHowItWorks) { Icon(Icons.Filled.Info, "How it works") }
+                    if (!showSettings) IconButton(onClick = { showSettings = true }) { Icon(Icons.Filled.Settings, "Settings") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
@@ -455,27 +491,37 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
             )
         },
     ) { pad ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
-            val wide = maxWidth >= 840.dp
-            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
-                if (wide) {
-                    Row(
-                        Modifier.widthIn(max = 1040.dp).fillMaxWidth().padding(horizontal = Space.gutter).padding(bottom = Space.xxl),
-                        horizontalArrangement = Arrangement.spacedBy(Space.xl),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xl)) {
-                            statusSection(); appsSection()
+        AnimatedContent(
+            showSettings, modifier = Modifier.fillMaxSize().padding(pad), label = "screen",
+            transitionSpec = {
+                if (targetState) (fadeIn(tween(240)) + slideInHorizontally(tween(260)) { it / 6 }) togetherWith fadeOut(tween(120))
+                else fadeIn(tween(240)) togetherWith (fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 6 })
+            },
+        ) { settings ->
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val wide = maxWidth >= 840.dp
+                Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+                    if (wide) {
+                        Row(
+                            Modifier.widthIn(max = 1040.dp).fillMaxWidth().padding(horizontal = Space.gutter).padding(bottom = Space.xxl),
+                            horizontalArrangement = Arrangement.spacedBy(Space.xl),
+                        ) {
+                            if (settings) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xl)) { autoSection() }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xl)) { toolsSection() }
+                            } else {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xl)) { statusSection(); appsSection() }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xl)) { checksSection() }
+                            }
                         }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xl)) {
-                            autoSection(); checksSection(); toolsSection()
+                    } else {
+                        Column(
+                            Modifier.widthIn(max = Space.maxContent).fillMaxWidth().padding(horizontal = Space.gutter).padding(bottom = Space.xxl),
+                            verticalArrangement = Arrangement.spacedBy(Space.xl),
+                        ) {
+                            if (settings) { autoSection(); toolsSection() }
+                            else { statusSection(); appsSection(); checksSection() }
                         }
-                    }
-                } else {
-                    Column(
-                        Modifier.widthIn(max = Space.maxContent).fillMaxWidth().padding(horizontal = Space.gutter).padding(bottom = Space.xxl),
-                        verticalArrangement = Arrangement.spacedBy(Space.xl),
-                    ) {
-                        statusSection(); appsSection(); autoSection(); checksSection(); toolsSection()
                     }
                 }
             }
@@ -513,15 +559,15 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> U
         when (state) { Readiness.Ready -> s.onOkContainer; Readiness.NotReady -> s.onWarnContainer; Readiness.NeedsSetup -> s.onBadContainer },
         tween(400), label = "heroFg",
     )
-    Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.extraLarge, color = container, contentColor = content) {
-        Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+    Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.large, color = container, contentColor = content) {
+        Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clip(CircleShape).background(content.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(content.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
                     Crossfade(state, animationSpec = tween(300), label = "heroIcon") { st ->
-                        Icon(if (st == Readiness.Ready) Icons.Filled.Check else Icons.Filled.Warning, null, Modifier.size(26.dp))
+                        Icon(if (st == Readiness.Ready) Icons.Filled.Check else Icons.Filled.Warning, null, Modifier.size(22.dp))
                     }
                 }
-                Spacer(Modifier.width(Space.lg))
+                Spacer(Modifier.width(Space.md))
                 AnimatedContent(
                     state, label = "heroText",
                     transitionSpec = {
@@ -536,12 +582,12 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> U
                                 Readiness.NotReady -> "Not ready yet"
                                 Readiness.NeedsSetup -> "Setup needed"
                             },
-                            style = MaterialTheme.typography.headlineSmall,
+                            style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
                             when (st) {
-                                Readiness.Ready -> "Everything Google Pay checks is switched off."
-                                Readiness.NotReady -> "Something is still on. Run an app below to switch it off."
+                                Readiness.Ready -> "Everything Google Pay checks is off."
+                                Readiness.NotReady -> "Run an app below to switch it off."
                                 Readiness.NeedsSetup -> "Grant one permission over adb so the app can switch things off."
                             },
                             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp),
@@ -563,10 +609,6 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> U
                     StateChip("Dev options", pay.devOn, Modifier.weight(1f))
                     StateChip("USB debug", pay.usbOn, Modifier.weight(1f))
                 }
-                Text(
-                    "A “device doesn't meet security standards” message is a different check (Play Integrity) that this app can't change.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
             } else {
                 dev.gpayready.CommandBlock()
                 PrimaryButton("Open setup guide", onSetup, container = content, content = container)
@@ -580,7 +622,7 @@ private fun StateChip(label: String, on: Boolean, modifier: Modifier = Modifier)
     val s = MaterialTheme.status
     val dot by animateColorAsState(if (on) s.warn else s.ok, tween(300), label = "chipDot")
     Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)) {
-        Column(Modifier.padding(horizontal = Space.md, vertical = Space.md)) {
+        Column(Modifier.padding(horizontal = Space.md, vertical = Space.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
                 Spacer(Modifier.width(6.dp))
