@@ -97,6 +97,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -603,11 +605,11 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> U
         tween(400), label = "heroFg",
     )
     Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.large, color = container, contentColor = content) {
-        Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(content.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(32.dp).clip(CircleShape).background(content.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
                     Crossfade(state, animationSpec = tween(300), label = "heroIcon") { st ->
-                        Icon(if (st == Readiness.Ready) Icons.Filled.Check else Icons.Filled.Warning, null, Modifier.size(22.dp))
+                        Icon(if (st == Readiness.Ready) Icons.Filled.Check else Icons.Filled.Warning, null, Modifier.size(18.dp))
                     }
                 }
                 Spacer(Modifier.width(Space.md))
@@ -625,7 +627,7 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> U
                                 Readiness.NotReady -> "Not ready yet"
                                 Readiness.NeedsSetup -> "Setup needed"
                             },
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
                             when (st) {
@@ -635,7 +637,7 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> U
                                 ).joinToString(" · ")
                                 Readiness.NeedsSetup -> "Grant one permission over adb so the app can switch things off."
                             },
-                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp),
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 }
@@ -657,21 +659,16 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> U
                 // The one thing the three chips can't show: Google Pay may still remember an earlier block.
                 if (state == Readiness.Ready) {
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+                        Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(MaterialTheme.shapes.medium)
                             .pressable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRestart),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             "Still blocked? Restart once to clear Google Pay's saved check.",
-                            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                            Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                         )
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp))
                     }
-                } else {
-                    Text(
-                        "Tap Run fix on an app below, and everything switches off before it opens.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
                 }
             } else {
                 dev.gpayready.CommandBlock()
@@ -685,19 +682,19 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> U
 private fun StateChip(label: String, on: Boolean, modifier: Modifier = Modifier) {
     val s = MaterialTheme.status
     val dot by animateColorAsState(if (on) s.warn else s.ok, tween(300), label = "chipDot")
-    Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)) {
-        Column(Modifier.padding(horizontal = Space.md, vertical = Space.sm)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (on) "On" else "Off", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+    Surface(
+        modifier.semantics(mergeDescendants = true) { contentDescription = "$label: ${if (on) "on" else "off"}" },
+        shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+    ) {
+        Row(
+            Modifier.heightIn(min = 36.dp).padding(horizontal = Space.md),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.width(6.dp))
             Text(
-                label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
+                label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     }
