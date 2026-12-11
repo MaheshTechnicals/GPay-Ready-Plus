@@ -292,6 +292,9 @@ private fun Chevron() {
 private val TILE_ICONS = listOf(
     "ic_tile_payment", "ic_tile_bank", "ic_tile_wallet", "ic_tile_bolt", "ic_tile_lock",
     "ic_tile_shield", "ic_tile_star", "ic_tile_scan", "ic_tile_phone",
+    "ic_tile_rupee", "ic_tile_cash", "ic_tile_coin", "ic_tile_receipt", "ic_tile_qr",
+    "ic_tile_send", "ic_tile_swap", "ic_tile_cart", "ic_tile_done", "ic_tile_home",
+    "ic_tile_heart",
 )
 
 @Composable

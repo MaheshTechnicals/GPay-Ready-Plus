@@ -15,10 +15,13 @@ import android.os.Build
  */
 object DebugStatus {
     private const val CH = "pay_ready"
-    private const val NID = 4242
+    const val NID = 4242
 
     private var lastKey = ""
     private var lastAt = 0L
+
+    /** Forget what was last shown, so the next [post] always draws (the service may have replaced it). */
+    fun invalidate() { lastKey = "" }
 
     fun post(ctx: Context, ongoing: Boolean = true) {
         val s = GpayFix.payState(ctx)
@@ -28,8 +31,15 @@ object DebugStatus {
         if (key == lastKey && now - lastAt < 60_000) return
         lastKey = key; lastAt = now
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        runCatching { nm.notify(NID, build(ctx, ongoing)) }
+    }
+
+    /** The status card. Also used as the watcher's foreground notification, so there is only ever ONE. */
+    fun build(ctx: Context, ongoing: Boolean = true): Notification {
+        val s = GpayFix.payState(ctx)
+        val nm = ctx.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(
+            nm?.createNotificationChannel(
                 NotificationChannel(CH, "Pay-ready status", NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false)
                 },
@@ -51,7 +61,7 @@ object DebugStatus {
             ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = Notification.Builder(ctx, CH)
+        return Notification.Builder(ctx, CH)
             .setSmallIcon(R.drawable.ic_stat_shield)
             .setContentTitle(title)
             .setContentText(short)
@@ -64,11 +74,13 @@ object DebugStatus {
             .setOnlyAlertOnce(true)
             .setOngoing(ongoing)
             .build()
-        runCatching { nm.notify(NID, n) }
     }
 
+    /** Turn the status card off. While the watcher is running its foreground notification can't be
+     *  removed, so it is swapped for the minimal one instead — never two notifications. */
     fun clear(ctx: Context) {
         lastKey = ""
+        if (GpayWatchService.running) { runCatching { GpayWatchService.start(ctx) }; return }
         runCatching { ctx.getSystemService(NotificationManager::class.java)?.cancel(NID) }
     }
 }

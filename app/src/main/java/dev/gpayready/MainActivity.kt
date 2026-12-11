@@ -175,6 +175,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     var autoOn by remember { mutableStateOf(GpayFix.autoEnabled(ctx)) }
     var pendingAuto by rememberSaveable { mutableStateOf(false) }
     var debugOn by remember { mutableStateOf(GpayFix.debugMode(ctx)) }
+    var alertsOn by remember { mutableStateOf(GpayFix.alertsOn(ctx)) }
 
     var showPicker by remember { mutableStateOf(false) }
     var showOverlay by remember { mutableStateOf(false) }
@@ -348,14 +349,15 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                         trailing = {
                             AppSwitch(autoOn, { on ->
                                 if (on) enableAuto()
-                                else { GpayFix.setAutoEnabled(ctx, false); autoOn = false; pendingAuto = false; GpayWatchService.stop(ctx) }
+                                else { GpayFix.setAutoEnabled(ctx, false); autoOn = false; pendingAuto = false; GpayWatchService.stop(ctx); DebugStatus.invalidate(); tick++ }
                             })
                         },
                     )
                     RowDivider()
                     ListRow(
                         "Status notification",
-                        subtitle = "A glanceable “ready to pay?” card in the shade",
+                        subtitle = if (autoOn) "One card in the shade: ready to pay, and Auto restore is running"
+                        else "A glanceable “ready to pay?” card in the shade",
                         leading = { GlyphTile(Icons.Filled.Notifications) },
                         trailing = {
                             AppSwitch(debugOn, { on ->
@@ -365,6 +367,23 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                             })
                         },
                     )
+                    RowDivider()
+                    ListRow(
+                        "Open and close alerts",
+                        subtitle = "A quick card when a selected app opens with accessibility off, and when it comes back",
+                        leading = { GlyphTile(Icons.Filled.Check) },
+                        trailing = { AppSwitch(alertsOn, { on -> GpayFix.setAlertsOn(ctx, on); alertsOn = on }) },
+                    )
+                    if (autoOn && !debugOn) {
+                        RowDivider()
+                        ListRow(
+                            "Hide background notification",
+                            subtitle = "Android keeps one while Auto restore runs. Switch it off in Android's settings.",
+                            leading = { GlyphTile(Icons.Filled.Notifications) },
+                            trailing = { Chevron() },
+                            onClick = { openChannelSettings(ctx) },
+                        )
+                    }
                 }
             }
         }
@@ -800,4 +819,13 @@ private fun pinToHome(ctx: Context, pkg: String, bmp: Bitmap?, notify: Notifier)
         .setIcon(icon).setIntent(target).build()
     runCatching { sm.requestPinShortcut(info, null); notify.show("Added to Home screen", NoteKind.Success) }
         .onFailure { notify.show("Couldn't add to Home screen", NoteKind.Warning) }
+}
+
+/** Opens Android's own settings page for the background notification so it can be switched off there. */
+private fun openChannelSettings(ctx: android.content.Context) {
+    val i = Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+        .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, "gpay_auto")
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { ctx.startActivity(i) }
 }

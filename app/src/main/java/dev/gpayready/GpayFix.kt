@@ -343,6 +343,10 @@ object GpayFix {
         if (on) DebugStatus.post(ctx) else DebugStatus.clear(ctx)
     }
 
+    // --- open / close confirmation alerts (on by default) ---
+    fun alertsOn(ctx: Context): Boolean = prefs(ctx).getBoolean("alerts_on", true)
+    fun setAlertsOn(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("alerts_on", on).apply()
+
     // --- first-run onboarding flag ---
     fun onboarded(ctx: Context): Boolean = prefs(ctx).getBoolean("onboarded", false)
     fun setOnboarded(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("onboarded", v).apply()

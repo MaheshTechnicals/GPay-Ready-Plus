@@ -47,6 +47,8 @@ class GpayWatchService : Service() {
      *  held, the "fix was left pending" fallback below must not undo that on purpose. */
     private var held = false
     private var retries = 0
+    /** Already told the user about this visit to a target app (one alert per open, not per tick). */
+    private var announced = false
 
     private val poll = object : Runnable {
         override fun run() {
@@ -78,6 +80,7 @@ class GpayWatchService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!startForegroundSafe()) { stopSelf(); return START_NOT_STICKY }
+        running = true
         if (thread == null) {
             thread = HandlerThread("gpaywatch").apply { start() }
             handler = Handler(thread!!.looper)
@@ -120,9 +123,18 @@ class GpayWatchService : Service() {
             armed = true
             held = false
             if (GpayFix.accessibilityOn(applicationContext)) GpayFix.disableForPay(applicationContext)
+            if (!announced) {
+                announced = true
+                val app = applicationContext
+                val st = GpayFix.payState(app)
+                val name = GpayFix.labelFor(app, fg)
+                if (!st.a11yOn) Alerts.show(app, "$name is open", "Accessibility is off — safe to pay", true)
+                else Alerts.show(app, "$name is open", "Accessibility is still ON — could not switch it off", false)
+            }
             return
         }
 
+        announced = false
         // A non-target app is foreground. Only restore if we were armed (i.e. we were just inside a
         // target app) and have now stayed away long enough — so the manual fix, launched from a
         // non-target screen, is NOT instantly undone, but closing a target app DOES restore. Skip the
@@ -144,7 +156,10 @@ class GpayWatchService : Service() {
                 leaving?.let { GpayFix.killBackground(app, it) }
                 GpayFix.killBackground(app, GpayFix.GMS)
                 handler.postDelayed({
-                    GpayFix.restoreAll(app)
+                    val back = GpayFix.restoreAll(app)
+                    if (back > 0 && leaving != null) {
+                        Alerts.show(app, "${GpayFix.labelFor(app, leaving)} closed", "Accessibility is back on", true)
+                    }
                     // restoreAll leaves the marker in place if the write failed — try again shortly.
                     if (GpayFix.fixActiveAt(app) != 0L && ++retries <= MAX_RETRIES) {
                         armed = true
@@ -165,7 +180,10 @@ class GpayWatchService : Service() {
                 NotificationChannel(CH, "GPay auto", NotificationManager.IMPORTANCE_MIN),
             )
         }
-        val n = Notification.Builder(this, CH)
+        // One notification only: the status card doubles as the foreground notification when it's on;
+        // when it's off, a minimal silent one stands in (hide it from Android's notification settings).
+        DebugStatus.invalidate()
+        val n = if (GpayFix.debugMode(this)) DebugStatus.build(this) else Notification.Builder(this, CH)
             .setContentTitle("Auto restore is on")
             .setContentText("Your accessibility services return when you close a selected app")
             .setSmallIcon(R.drawable.ic_stat_sync)
@@ -175,15 +193,17 @@ class GpayWatchService : Service() {
             .build()
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                startForeground(DebugStatus.NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
-                startForeground(1, n)
+                startForeground(DebugStatus.NID, n)
             }
         }.isSuccess
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        running = false
+        DebugStatus.invalidate()
         runCatching { unregisterReceiver(screenReceiver) }
         runCatching { if (::handler.isInitialized) handler.removeCallbacks(poll) }
         thread?.quitSafely()
@@ -192,6 +212,7 @@ class GpayWatchService : Service() {
 
     companion object {
         private const val CH = "gpay_auto"
+        @Volatile var running = false
         private const val FAST_MS = 1500L
         private const val IDLE_MS = 3000L
         /** Wait this long after Google Pay leaves the foreground before restoring accessibility, so a
