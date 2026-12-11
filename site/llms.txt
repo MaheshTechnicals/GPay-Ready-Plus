@@ -12,13 +12,11 @@ Package: com.gpayreadyplus. Author: Mahesh Technicals. Source: https://github.co
 - Needs no root and no Shizuku.
 
 ## Docs
-- [Home and download](https://maheshtechnicals.github.io/GPay-Ready-Plus/): overview, latest APK links (auto-detected from GitHub Releases)
-- [Fix guide: Google Pay payment blocked](https://maheshtechnicals.github.io/GPay-Ready-Plus/fix-google-pay-payment-blocked/): manual steps and error messages explained
+- [Home and download](https://gpay-ready-plus.netlify.app/): overview and latest APK links, detected from GitHub Releases
+- [Fix guide: Google Pay payment blocked](https://gpay-ready-plus.netlify.app/fix-google-pay-payment-blocked/): manual steps and error messages explained
 - [Technical write-up](https://github.com/MaheshTechnicals/GPay-Ready-Plus/blob/main/docs/GOOGLE_PAY_BLOCK.md): why Google Pay blocks, what was tested
 - [Latest release](https://github.com/MaheshTechnicals/GPay-Ready-Plus/releases/latest): signed APKs per ABI with SHA256SUMS.txt
 - [Changelog](https://github.com/MaheshTechnicals/GPay-Ready-Plus/blob/main/CHANGELOG.md)
 - [Issues](https://github.com/MaheshTechnicals/GPay-Ready-Plus/issues)
 
-## Machine-readable
-- [latest.json](https://maheshtechnicals.github.io/GPay-Ready-Plus/latest.json): current version and direct APK URLs, refreshed on every release
-- [Full text version](https://maheshtechnicals.github.io/GPay-Ready-Plus/llms-full.txt)
+- [Full text version](https://gpay-ready-plus.netlify.app/llms-full.txt)

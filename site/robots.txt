@@ -25,4 +25,4 @@ Allow: /
 User-agent: CCBot
 Allow: /
 
-Sitemap: https://maheshtechnicals.github.io/GPay-Ready-Plus/sitemap.xml
+Sitemap: https://gpay-ready-plus.netlify.app/sitemap.xml

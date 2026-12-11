@@ -16,8 +16,8 @@ Thanks for taking a look! This is a small, single-purpose, no-root utility. The 
 You need JDK 17 or newer and the Android SDK with `ANDROID_HOME` set.
 
 ```bash
-git clone https://github.com/MaheshTechnicals/gpay-india-accessibility-fix.git
-cd gpay-india-accessibility-fix
+git clone https://github.com/MaheshTechnicals/GPay-Ready-Plus.git
+cd GPay-Ready-Plus
 
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk

@@ -7,14 +7,15 @@
 **Pay with Google Pay and other UPI apps without switching your accessibility apps off by hand.**
 No root. No Shizuku. No internet permission.
 
-[![Release](https://img.shields.io/github/v/release/MaheshTechnicals/gpay-india-accessibility-fix?label=release&color=1f883d)](https://github.com/MaheshTechnicals/gpay-india-accessibility-fix/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/MaheshTechnicals/gpay-india-accessibility-fix/total?color=1a73e8)](https://github.com/MaheshTechnicals/gpay-india-accessibility-fix/releases)
+[![Release](https://img.shields.io/github/v/release/MaheshTechnicals/GPay-Ready-Plus?label=release&color=1f883d)](https://github.com/MaheshTechnicals/GPay-Ready-Plus/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/MaheshTechnicals/GPay-Ready-Plus/total?color=1a73e8)](https://github.com/MaheshTechnicals/GPay-Ready-Plus/releases)
+[![Website](https://img.shields.io/badge/website-gpay--ready--plus.netlify.app-0f5c4d)](https://gpay-ready-plus.netlify.app/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
 [![Android 9+](https://img.shields.io/badge/Android-9%2B-3ddc84?logo=android&logoColor=white)](#install)
 [![No root](https://img.shields.io/badge/root-not%20needed-success)](#how-it-works)
 [![No INTERNET permission](https://img.shields.io/badge/INTERNET-not%20requested-success)](#privacy-and-security)
 
-<a href="https://github.com/MaheshTechnicals/gpay-india-accessibility-fix/releases/latest">
+<a href="https://gpay-ready-plus.netlify.app/">
   <img src="docs/download-apk.svg" alt="Download the latest APK" height="54">
 </a>
 
@@ -56,7 +57,7 @@ settings off. When you leave, it puts back exactly what was on before.
 
 ## Install
 
-1. **Download** the APK from the [latest release](https://github.com/MaheshTechnicals/gpay-india-accessibility-fix/releases/latest)
+1. **Download** the APK from the [website](https://gpay-ready-plus.netlify.app/) (it picks the right file for your phone) or the [latest release](https://github.com/MaheshTechnicals/GPay-Ready-Plus/releases/latest)
    and install it. Pick the file that matches your phone:
 
    | File | Choose it if you have |
@@ -155,8 +156,8 @@ See [SECURITY.md](SECURITY.md) to report a vulnerability.
 You need JDK 17 or newer and the Android SDK (`ANDROID_HOME` set).
 
 ```bash
-git clone https://github.com/MaheshTechnicals/gpay-india-accessibility-fix.git
-cd gpay-india-accessibility-fix
+git clone https://github.com/MaheshTechnicals/GPay-Ready-Plus.git
+cd GPay-Ready-Plus
 
 ./gradlew :app:testDebugUnitTest      # unit tests
 ./gradlew :app:assembleDebug          # debug APK

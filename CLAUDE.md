@@ -6,7 +6,7 @@ the accessibility services Google Pay flags (plus Developer Options / USB debugg
 and classifies which of your apps actually trip GPay. For the user's **own personal use**; also published
 open-source.
 
-- Package: `com.gpayreadyplus` (renamed from `dev.gpayready` in 1.2; installs side by side with the old app). Repo: https://github.com/MaheshTechnicals/gpay-india-accessibility-fix (MIT, owner `MaheshTechnicals`; original app by `gdr1999`).
+- Package: `com.gpayreadyplus` (renamed from `dev.gpayready` in 1.2; installs side by side with the old app). Repo: https://github.com/MaheshTechnicals/GPay-Ready-Plus (MIT, owner `MaheshTechnicals`; original app by `gdr1999`).
 - Jetpack **Compose Material 3** (dynamic color), AGP 9.5.3 + built-in Kotlin (`com.android.application` +
   `kotlin.compose` only), Kotlin 2.5.0, Gradle 9.9.4, Compose BOM 2026.12.00, minSdk 28 / targetSdk 37 / compileSdk 37.2.
   versionName **1.2** (code 3). Release = full-mode R8 + resource shrinking (`:app:assembleRelease`, ~2.5 MB per ABI).
