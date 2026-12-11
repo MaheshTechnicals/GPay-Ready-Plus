@@ -1,0 +1,60 @@
+# GPay Ready Plus
+
+> Free, open-source, no-root Android app (Android 9+) that fixes Google Pay India payments blocked by accessibility services. It turns off flagged accessibility services, Developer options and USB debugging while you pay, then restores them. Also known as: Google Pay India accessibility fix, GPay accessibility fix. MIT licensed. No INTERNET permission.
+
+Package: com.gpayreadyplus. Author: Mahesh Technicals. Source: https://github.com/MaheshTechnicals/GPay-Ready-Plus
+
+## Key facts
+- Problem solved: Google Pay India blocks payments when an accessibility service that can control or capture the screen is enabled (MacroDroid, Tasker, gesture and launcher apps), or an overlay app is active, or Developer options / USB debugging are on.
+- What the app does: switches those off when a chosen payment app opens, restores them when it closes, shows a red/amber/green accessibility audit, lets harmless services stay on, lists overlay apps, offers Quick Settings tiles, shortcuts and MacroDroid/Tasker broadcasts.
+- One-time setup: install the APK, then run on a computer: adb shell pm grant com.gpayreadyplus android.permission.WRITE_SECURE_SETTINGS
+- Limits: cannot restart the phone or clear Google Pay's cached security verdict (a restart is needed after turning off flagged services). Cannot fix "device does not meet required security standards" (root, custom ROM, unlocked bootloader).
+- Needs no root and no Shizuku.
+
+## Docs (links)
+- [Home and download](https://maheshtechnicals.github.io/GPay-Ready-Plus/): overview, latest APK links (auto-detected from GitHub Releases)
+- [Fix guide: Google Pay payment blocked](https://maheshtechnicals.github.io/GPay-Ready-Plus/fix-google-pay-payment-blocked/): manual steps and error messages explained
+- [Technical write-up](https://github.com/MaheshTechnicals/GPay-Ready-Plus/blob/main/docs/GOOGLE_PAY_BLOCK.md): why Google Pay blocks, what was tested
+- [Latest release](https://github.com/MaheshTechnicals/GPay-Ready-Plus/releases/latest): signed APKs per ABI with SHA256SUMS.txt
+- [Changelog](https://github.com/MaheshTechnicals/GPay-Ready-Plus/blob/main/CHANGELOG.md)
+- [Issues](https://github.com/MaheshTechnicals/GPay-Ready-Plus/issues)
+
+## Machine-readable
+- [latest.json](https://maheshtechnicals.github.io/GPay-Ready-Plus/latest.json): current version and direct APK URLs, refreshed on every release
+- [Full text version](https://maheshtechnicals.github.io/GPay-Ready-Plus/llms-full.txt)
+
+
+---
+
+# Full content
+
+## Why Google Pay blocks payments
+Scammers use screen-control and screen-sharing tools to drain bank accounts, so Google Pay India reads the list of enabled accessibility services. A service that can perform gestures, filter key events, take screenshots or read fingerprints looks like such a tool. Overlay apps (Display over other apps) and screen sharing are separate checks. Recent Google Pay versions also cache the verdict, so the block can persist until the phone restarts.
+
+## Error messages this relates to
+- "Restart your phone to unblock": accessibility service flagged. Turn off red services, restart once.
+- "Close any app that is displaying over your screen and retry" / "Please exit any apps that might be drawing over the screen and try again": overlay app active. Turn off Display over other apps for filters, bubbles, recorders; close AnyDesk/TeamViewer.
+- "Your device does not meet required security standards": root, custom ROM or unlocked bootloader. Not fixable by this app.
+
+## Manual fix
+1. Close screen-sharing and recording apps.
+2. Settings > Accessibility > Installed apps: switch off services that can control the screen.
+3. Settings > Apps > Special app access > Display over other apps: remove unneeded overlay apps.
+4. Settings > System > Developer options: switch off (also turns off USB debugging).
+5. Restart the phone once, then open Google Pay.
+
+## Automatic fix with GPay Ready Plus
+1. Download the APK for your ABI from the latest release (arm64-v8a fits most phones; universal works everywhere).
+2. Run the adb grant command once.
+3. Open the app, follow the permission checklist (secure settings, usage access, notifications, unrestricted battery).
+4. Select Google Pay or other UPI apps. Open them from the app, a tile or a shortcut.
+5. The app turns flagged settings off, shows an "Accessibility is off, safe to pay" banner, and restores everything when the payment app closes.
+
+## Accessibility audit tiers
+Red: can control or capture the screen (perform gestures, filter keys, screenshot, fingerprint). Google Pay flags these. Amber: can read screen content. Green: receives events only. Users may mark services as "Stays on".
+
+## Privacy
+No INTERNET permission, so the app cannot transmit data. Source is MIT licensed. The app never opens, reads or automates Google Pay itself.
+
+## Download automation
+latest.json at https://maheshtechnicals.github.io/GPay-Ready-Plus/latest.json lists the newest version and per-ABI APK URLs. Asset naming: GPayReadyPlus-v<version>-<abi>.apk, abis: arm64-v8a, armeabi-v7a, x86, x86_64, universal. Checksums: SHA256SUMS.txt in the release.

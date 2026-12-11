@@ -1,0 +1,24 @@
+# GPay Ready Plus
+
+> Free, open-source, no-root Android app (Android 9+) that fixes Google Pay India payments blocked by accessibility services. It turns off flagged accessibility services, Developer options and USB debugging while you pay, then restores them. Also known as: Google Pay India accessibility fix, GPay accessibility fix. MIT licensed. No INTERNET permission.
+
+Package: com.gpayreadyplus. Author: Mahesh Technicals. Source: https://github.com/MaheshTechnicals/GPay-Ready-Plus
+
+## Key facts
+- Problem solved: Google Pay India blocks payments when an accessibility service that can control or capture the screen is enabled (MacroDroid, Tasker, gesture and launcher apps), or an overlay app is active, or Developer options / USB debugging are on.
+- What the app does: switches those off when a chosen payment app opens, restores them when it closes, shows a red/amber/green accessibility audit, lets harmless services stay on, lists overlay apps, offers Quick Settings tiles, shortcuts and MacroDroid/Tasker broadcasts.
+- One-time setup: install the APK, then run on a computer: adb shell pm grant com.gpayreadyplus android.permission.WRITE_SECURE_SETTINGS
+- Limits: cannot restart the phone or clear Google Pay's cached security verdict (a restart is needed after turning off flagged services). Cannot fix "device does not meet required security standards" (root, custom ROM, unlocked bootloader).
+- Needs no root and no Shizuku.
+
+## Docs
+- [Home and download](https://maheshtechnicals.github.io/GPay-Ready-Plus/): overview, latest APK links (auto-detected from GitHub Releases)
+- [Fix guide: Google Pay payment blocked](https://maheshtechnicals.github.io/GPay-Ready-Plus/fix-google-pay-payment-blocked/): manual steps and error messages explained
+- [Technical write-up](https://github.com/MaheshTechnicals/GPay-Ready-Plus/blob/main/docs/GOOGLE_PAY_BLOCK.md): why Google Pay blocks, what was tested
+- [Latest release](https://github.com/MaheshTechnicals/GPay-Ready-Plus/releases/latest): signed APKs per ABI with SHA256SUMS.txt
+- [Changelog](https://github.com/MaheshTechnicals/GPay-Ready-Plus/blob/main/CHANGELOG.md)
+- [Issues](https://github.com/MaheshTechnicals/GPay-Ready-Plus/issues)
+
+## Machine-readable
+- [latest.json](https://maheshtechnicals.github.io/GPay-Ready-Plus/latest.json): current version and direct APK URLs, refreshed on every release
+- [Full text version](https://maheshtechnicals.github.io/GPay-Ready-Plus/llms-full.txt)

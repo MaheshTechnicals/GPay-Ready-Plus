@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Google Pay India Accessibility Fix – GPay Ready Plus (Free, No Root)</title>
+<meta name="description" content="Google Pay India accessibility fix: a free, no-root Android app that turns off MacroDroid, Tasker and other flagged services while you pay, then restores them. Open source.">
+<meta name="keywords" content="Google Pay India accessibility fix, GPay accessibility fix, Google Pay payment blocked, Google Pay accessibility service blocked, close any app that is displaying over your screen, please exit any apps that might be drawing over the screen, Google Pay MacroDroid not working, Google Pay Tasker blocked, GPay developer options USB debugging blocked, UPI app accessibility error, GPay Ready Plus, no root">
+<meta name="author" content="Mahesh Technicals">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#0f5c4d" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1512" media="(prefers-color-scheme: dark)">
+<link rel="alternate" type="text/markdown" href="llms.txt" title="LLM-readable summary">
+<link rel="canonical" href="https://maheshtechnicals.github.io/GPay-Ready-Plus/">
+<link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="manifest" href="site.webmanifest">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="GPay Ready Plus">
+<meta property="og:title" content="Google Pay India Accessibility Fix – GPay Ready Plus">
+<meta property="og:description" content="No-root Android app that turns off the settings Google Pay flags while you pay, then puts everything back. Free and open source.">
+<meta property="og:url" content="https://maheshtechnicals.github.io/GPay-Ready-Plus/">
+<meta property="og:image" content="https://maheshtechnicals.github.io/GPay-Ready-Plus/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Google Pay India Accessibility Fix – no root, open source">
+<meta name="twitter:description" content="Switches accessibility off while you pay, restores it after. Open source, no internet permission.">
+<meta name="twitter:image" content="https://maheshtechnicals.github.io/GPay-Ready-Plus/img/og.png">
+<link rel="preload" as="image" href="img/home.webp" type="image/webp" fetchpriority="high">
+<link rel="stylesheet" href="styles.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+{"@type":"WebSite","@id":"https://maheshtechnicals.github.io/GPay-Ready-Plus/#site","url":"https://maheshtechnicals.github.io/GPay-Ready-Plus/","name":"GPay Ready Plus","inLanguage":"en-IN","publisher":{"@id":"https://maheshtechnicals.github.io/GPay-Ready-Plus/#author"}},
+{"@type":"Person","@id":"https://maheshtechnicals.github.io/GPay-Ready-Plus/#author","name":"Mahesh Technicals","url":"https://github.com/MaheshTechnicals"},
+{"@type":"SoftwareApplication","@id":"https://maheshtechnicals.github.io/GPay-Ready-Plus/#app","name":"GPay Ready Plus","alternateName":["Google Pay India accessibility fix","GPay accessibility fix"],"applicationCategory":"UtilitiesApplication","operatingSystem":"Android 9 or later","description":"Open-source Android app that turns off accessibility services, Developer options and USB debugging while you pay with Google Pay or other UPI apps, then restores them. No root, no internet permission.","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"INR"},"downloadUrl":"https://github.com/MaheshTechnicals/GPay-Ready-Plus/releases/latest","installUrl":"https://github.com/MaheshTechnicals/GPay-Ready-Plus/releases/latest","codeRepository":"https://github.com/MaheshTechnicals/GPay-Ready-Plus","url":"https://maheshtechnicals.github.io/GPay-Ready-Plus/","author":{"@id":"https://maheshtechnicals.github.io/GPay-Ready-Plus/#author"},"image":"https://maheshtechnicals.github.io/GPay-Ready-Plus/img/og.png","screenshot":["https://maheshtechnicals.github.io/GPay-Ready-Plus/img/home.webp","https://maheshtechnicals.github.io/GPay-Ready-Plus/img/audit.webp","https://maheshtechnicals.github.io/GPay-Ready-Plus/img/alert-open.webp"],"featureList":["Turns off flagged accessibility services while a payment app is open","Restores them when the payment app closes","Red, amber and green accessibility audit","Keep harmless services on","Quick Settings tiles and home-screen shortcuts","MacroDroid and Tasker broadcast support","No root and no INTERNET permission"]},
+{"@type":"HowTo","name":"How to fix Google Pay payments blocked by accessibility apps","totalTime":"PT5M","step":[
+{"@type":"HowToStep","name":"Install GPay Ready Plus","text":"Download the latest APK from GitHub Releases and install it."},
+{"@type":"HowToStep","name":"Grant secure settings once","text":"Run: adb shell pm grant com.gpayreadyplus android.permission.WRITE_SECURE_SETTINGS"},
+{"@type":"HowToStep","name":"Pick your payment apps","text":"Open the app, allow the permissions in the checklist and select Google Pay or any other UPI app."},
+{"@type":"HowToStep","name":"Turn off the flagged services and restart once","text":"Use the accessibility audit to turn off red services, restart the phone once, then open the payment app from GPay Ready Plus."}]},
+{"@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"Why does Google Pay block payments when MacroDroid or Tasker is on?","acceptedAnswer":{"@type":"Answer","text":"Google Pay India reads the list of enabled accessibility services. Services that can control or capture the screen look like a screen-sharing scam tool, so payments are blocked."}},
+{"@type":"Question","name":"How do I fix 'Close any app that is displaying over your screen and retry' in Google Pay?","acceptedAnswer":{"@type":"Answer","text":"Turn off Display over other apps for overlay apps such as screen filters, floating bubbles and screen recorders, close screen-sharing apps like AnyDesk or TeamViewer, then restart the phone. GPay Ready Plus lists every app that can draw over the screen and opens each one's toggle."}},
+{"@type":"Question","name":"Does GPay Ready Plus need root?","acceptedAnswer":{"@type":"Answer","text":"No. It needs one adb command to grant the WRITE_SECURE_SETTINGS permission, which you run once from a computer. No root and no Shizuku."}},
+{"@type":"Question","name":"Is it safe? Does it send my data anywhere?","acceptedAnswer":{"@type":"Answer","text":"The app has no INTERNET permission, so it cannot send data anywhere. The code is open source under the MIT license."}},
+{"@type":"Question","name":"Google Pay still says restart your phone. Why?","acceptedAnswer":{"@type":"Answer","text":"Recent Google Pay versions cache a security verdict. After you turn off the flagged services, restart the phone once so Google Pay checks again."}},
+{"@type":"Question","name":"Does it fix 'your device does not meet required security standards'?","acceptedAnswer":{"@type":"Answer","text":"No. That message is about rooted phones, custom ROMs or an unlocked bootloader, which an app cannot change. GPay Ready Plus only deals with accessibility services, overlays, Developer options and USB debugging."}}
+]}]}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top" id="top">
+  <div class="wrap bar">
+    <a class="brand" href="#top" aria-label="GPay Ready Plus home"><img src="img/logo.svg" width="32" height="32" alt=""><span>GPay Ready <b>Plus</b></span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#errors">Errors</a>
+      <a href="#limits">Honest limits</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="bar-end">
+      <a class="gh" href="https://github.com/MaheshTechnicals/GPay-Ready-Plus" rel="noopener" aria-label="GitHub repository">
+        <svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <a class="btn btn-sm" href="#download" data-dl-link>Download</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero wrap">
+  <div class="hero-copy">
+    <p class="kicker">Free · Open source · No root</p>
+    <h1>Pay with Google&nbsp;Pay.<br>Keep your automation&nbsp;apps.</h1>
+    <p class="lede">Google Pay India blocks payments while apps like MacroDroid, Tasker or a gesture launcher are enabled. GPay Ready Plus switches the flagged settings off when you open a payment app and puts them back when you leave.</p>
+    <div class="cta">
+      <a class="btn btn-lg" id="hero-dl" href="https://github.com/MaheshTechnicals/GPay-Ready-Plus/releases/latest" data-dl-link>
+        <span class="btn-main">Download APK</span>
+        <span class="btn-sub" data-dl-meta>Latest release on GitHub</span>
+      </a>
+      <a class="btn btn-ghost btn-lg" href="https://github.com/MaheshTechnicals/GPay-Ready-Plus" rel="noopener">View source</a>
+    </div>
+    <ul class="facts">
+      <li>Android 9 and up</li>
+      <li>2.5&nbsp;MB</li>
+      <li>No internet permission</li>
+      <li>MIT license</li>
+    </ul>
+  </div>
+  <div class="hero-art" aria-hidden="false">
+    <div class="phone p1"><img src="img/home.webp" width="400" height="892" alt="GPay Ready Plus home screen showing the pay-ready status card and selected payment apps" fetchpriority="high"></div>
+    <div class="phone p2"><img src="img/audit.webp" width="400" height="892" alt="Accessibility check sorting services into red, amber and green" loading="eager"></div>
+  </div>
+</section>
+
+<section class="problem wrap reveal" aria-labelledby="problem-h">
+  <div class="problem-img">
+    <div class="phone flat"><img src="img/blocked.webp" width="400" height="808" alt="Google Pay warning that payments are blocked while a screen control app is enabled" loading="lazy"></div>
+  </div>
+  <div class="problem-copy">
+    <p class="kicker">The problem</p>
+    <h2 id="problem-h">The Google Pay India accessibility problem, in one line: one enabled service blocks every payment.</h2>
+    <p>Scammers use screen-control tools to drain accounts, so Google Pay checks which accessibility services are on. If one can control or capture the screen, it refuses to pay. Your launcher, a macro app or a swipe-gesture bar looks the same to it as the scam tool.</p>
+    <p>Turning the service off by hand works, but it means digging through Settings before every payment and remembering to switch it back.</p>
+    <p class="pull">GPay Ready Plus does that part for you, and tells you which of your apps are actually the problem.</p>
+  </div>
+</section>
+
+<section class="errs wrap reveal" id="errors" aria-labelledby="err-h">
+  <p class="kicker">Error messages</p>
+  <h2 id="err-h">Seen one of these in Google Pay? This is the fix.</h2>
+  <div class="err-list">
+    <article>
+      <blockquote>&ldquo;Restart your phone to unblock&rdquo; / payments blocked while an accessibility service is on</blockquote>
+      <p>Google Pay found an accessibility service that can control or capture the screen. GPay Ready Plus turns those services off before you pay and shows which ones are the cause. Restart once so Google Pay re-checks.</p>
+    </article>
+    <article>
+      <blockquote>&ldquo;Close any app that is displaying over your screen and retry&rdquo;</blockquote>
+      <p>Also shown as &ldquo;Please exit any apps that might be drawing over the screen and try again&rdquo;. An overlay app is active: a screen filter, floating bubble or recorder. The app lists every app with Display over other apps and jumps to each toggle.</p>
+    </article>
+    <article>
+      <blockquote>Payments fail with Developer options or USB debugging turned on</blockquote>
+      <p>Banking apps treat both as risk signals. The app switches them off while you pay and puts them back after.</p>
+    </article>
+    <article class="no">
+      <blockquote>&ldquo;Your device does not meet required security standards&rdquo;</blockquote>
+      <p>Not fixable by an app. That message points to a rooted phone, a custom ROM or an unlocked bootloader.</p>
+    </article>
+  </div>
+  <p class="muted hinglish" lang="en-IN">Hinglish mein: Google Pay mein &ldquo;accessibility ki wajah se payment block&rdquo; aa raha hai? GPay Ready Plus payment app khulte hi flagged accessibility services band karta hai aur app band hote hi wapas on kar deta hai. Root ki zarurat nahi. <a class="link" href="fix-google-pay-payment-blocked/">Step-by-step guide padho</a>.</p>
+</section>
+
+<section class="how wrap reveal" id="how" aria-labelledby="how-h">
+  <p class="kicker">How it works</p>
+  <h2 id="how-h">Three steps, none of them manual.</h2>
+  <ol class="steps">
+    <li>
+      <span class="n">1</span>
+      <h3>You open Google Pay</h3>
+      <p>From the app, a home-screen icon, a Quick Settings tile or your own automation. The app notices which payment app you picked.</p>
+    </li>
+    <li>
+      <span class="n">2</span>
+      <h3>Flagged settings go off</h3>
+      <p>Accessibility services that can control the screen, Developer options and USB debugging are switched off just before it opens.</p>
+    </li>
+    <li>
+      <span class="n">3</span>
+      <h3>You leave, everything returns</h3>
+      <p>When the payment app closes, your services come back exactly as they were. A short banner confirms it.</p>
+    </li>
+  </ol>
+</section>
+
+<section class="features wrap" id="features" aria-labelledby="feat-h">
+  <p class="kicker">Features</p>
+  <h2 id="feat-h" class="sr-only-h">What is inside</h2>
+
+  <article class="feat reveal">
+    <div class="feat-text">
+      <h3>An audit that tells you who to blame</h3>
+      <p>Every accessibility service is sorted by what it is allowed to do. <span class="dot r"></span>Red can control or capture the screen and is what Google Pay flags. <span class="dot a"></span>Amber can read it. <span class="dot g"></span>Green only listens for events.</p>
+      <p>Pick the services that should <em>stay on</em>, like a gesture bar that is harmless, and the app leaves them alone.</p>
+    </div>
+    <div class="phone"><img src="img/audit.webp" width="400" height="892" alt="Accessibility audit sheet with red, amber and green tiers" loading="lazy"></div>
+  </article>
+
+  <article class="feat flip reveal">
+    <div class="feat-text">
+      <h3>Alerts so you know it worked</h3>
+      <p>A small banner when a payment app opens (&ldquo;Accessibility is off, safe to pay&rdquo;) and another when you leave (&ldquo;Accessibility is back on&rdquo;). If something could not be switched off, it turns red and says so.</p>
+      <p>The watcher uses Usage Access, not an accessibility service, and sleeps when the screen is off to save battery.</p>
+    </div>
+    <div class="phone"><img src="img/alert-open.webp" width="400" height="892" alt="Banner saying the app is open and accessibility is off, safe to pay" loading="lazy"></div>
+  </article>
+
+  <article class="feat reveal">
+    <div class="feat-text">
+      <h3>Run it from wherever you already are</h3>
+      <p>Twenty payment-themed Quick Settings tile icons, home-screen shortcuts with icon packs, and a broadcast you can call from MacroDroid or Tasker. Works with PhonePe, Paytm, BHIM and bank apps too, not only Google Pay.</p>
+    </div>
+    <div class="phone"><img src="img/tile.webp" width="400" height="892" alt="Choosing a Quick Settings tile icon" loading="lazy"></div>
+  </article>
+
+  <article class="feat flip reveal">
+    <div class="feat-text">
+      <h3>Permissions in one checklist</h3>
+      <p>Everything the app needs sits in one list with a clear Allowed or Allow button next to each item. First launch walks you through the same list, including the battery exemption that keeps the watcher alive.</p>
+    </div>
+    <div class="phone"><img src="img/permissions.webp" width="400" height="892" alt="Permissions checklist with allowed and pending items" loading="lazy"></div>
+  </article>
+
+  <div class="mini reveal">
+    <figure><div class="phone sm"><img src="img/home-dark.webp" width="400" height="892" alt="Dark theme" loading="lazy"></div><figcaption>Light, dark and system themes</figcaption></figure>
+    <figure><div class="phone sm"><img src="img/appearance.webp" width="400" height="892" alt="Accent colour picker" loading="lazy"></div><figcaption>Ten accent colours</figcaption></figure>
+    <figure><div class="phone sm"><img src="img/picker.webp" width="400" height="892" alt="Payment app picker" loading="lazy"></div><figcaption>Choose any payment app</figcaption></figure>
+    <figure><div class="phone sm"><img src="img/settings.webp" width="400" height="892" alt="Settings screen" loading="lazy"></div><figcaption>Everything tidy in Settings</figcaption></figure>
+  </div>
+</section>
+
+<section class="limits reveal" id="limits" aria-labelledby="lim-h">
+  <div class="wrap limits-in">
+    <div>
+      <p class="kicker">Honest limits</p>
+      <h2 id="lim-h">What no app can do without root.</h2>
+    </div>
+    <div class="limits-body">
+      <p>Recent Google Pay versions cache the result of their security check. After a flagged service has been seen, the block can stay until the phone restarts, and no regular app is allowed to restart it for you.</p>
+      <p>So the reliable routine is: turn off the red services, <strong>restart once</strong>, then pay. Green and amber apps can stay on. Other UPI apps such as Paytm do not use this cache and usually work straight away.</p>
+      <p><a class="link" href="https://github.com/MaheshTechnicals/GPay-Ready-Plus/blob/main/docs/GOOGLE_PAY_BLOCK.md" rel="noopener">Read the full technical write-up</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="get wrap reveal" id="download" aria-labelledby="get-h">
+  <p class="kicker">Download</p>
+  <h2 id="get-h">Always the latest build.</h2>
+  <p class="get-sub" id="get-sub">Checking GitHub for the newest release…</p>
+
+  <div class="rel" id="rel" hidden>
+    <div class="rel-head">
+      <div>
+        <div class="rel-ver" id="rel-ver">v1.2</div>
+        <div class="rel-date" id="rel-date"></div>
+      </div>
+      <a class="btn" id="rel-main" href="#">Download</a>
+    </div>
+    <ul class="abis" id="abis"></ul>
+    <p class="rel-foot"><a class="link" id="rel-sums" href="#" rel="noopener">SHA-256 checksums</a> · <a class="link" id="rel-notes" href="#" rel="noopener">Release notes</a></p>
+  </div>
+
+  <div class="setup">
+    <h3>One-time setup</h3>
+    <ol>
+      <li>Install the APK and open it.</li>
+      <li>Connect the phone to a computer with USB debugging on and run:
+        <div class="code"><code id="cmd">adb shell pm grant com.gpayreadyplus android.permission.WRITE_SECURE_SETTINGS</code><button type="button" class="copy" data-copy="cmd" aria-label="Copy command">Copy</button></div>
+      </li>
+      <li>Follow the permission checklist, then pick your payment apps.</li>
+    </ol>
+    <p class="muted">Not sure which file? <strong>arm64-v8a</strong> fits almost every phone made since 2017. The universal build works on all of them.</p>
+  </div>
+</section>
+
+<section class="faq wrap reveal" id="faq" aria-labelledby="faq-h">
+  <p class="kicker">Questions</p>
+  <h2 id="faq-h">Before you install.</h2>
+  <div class="qa">
+    <details><summary>Does it need root?</summary><p>No. It needs a single adb command, run once from a computer, to allow it to change secure settings. There is no root and no Shizuku.</p></details>
+    <details><summary>Does it send my data anywhere?</summary><p>It cannot. The app does not request the INTERNET permission, so Android will not let it open a network connection. The source is public if you want to check.</p></details>
+    <details><summary>Will it work with PhonePe, Paytm or my bank app?</summary><p>Yes, you can select any installed app. Paytm and several others do not block on idle accessibility apps at all, but the app still helps with Developer options and USB debugging.</p></details>
+    <details><summary>Why does Google Pay still say &ldquo;restart your phone&rdquo;?</summary><p>That is the cached verdict described above. Restart once after the red services are off and it clears.</p></details>
+    <details><summary>Does it fix &ldquo;device does not meet required security standards&rdquo;?</summary><p>No. That message is about rooted phones, custom ROMs or an unlocked bootloader, which an app cannot change.</p></details>
+    <details><summary>How do I fix &ldquo;close any app that is displaying over your screen&rdquo;?</summary><p>Turn off Display over other apps for screen filters, floating bubbles and recorders, close screen-sharing apps, then restart. The app lists all overlay apps for you. See the <a class="link" href="fix-google-pay-payment-blocked/">full guide</a>.</p></details>
+    <details><summary>Is this affiliated with Google?</summary><p>No. It is an independent open-source tool, MIT licensed. Google Pay is a trademark of Google LLC. The app never opens, reads or automates Google Pay itself.</p></details>
+    <details><summary>My automation app turned off and did not return.</summary><p>Open GPay Ready Plus and tap Restore now. If it happens often, make sure the permission checklist is all green and the battery setting is Unrestricted, then open an issue on GitHub with your phone model.</p></details>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <div>
+      <a class="brand" href="#top"><img src="img/logo.svg" width="28" height="28" alt=""><span>GPay Ready Plus</span></a>
+      <p class="muted">An independent open-source project. Not affiliated with Google.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="https://github.com/MaheshTechnicals/GPay-Ready-Plus" rel="noopener">Source code</a></li>
+      <li><a href="https://github.com/MaheshTechnicals/GPay-Ready-Plus/issues" rel="noopener">Report an issue</a></li>
+      <li><a href="https://github.com/MaheshTechnicals/GPay-Ready-Plus/blob/main/CHANGELOG.md" rel="noopener">Changelog</a></li>
+      <li><a href="https://github.com/MaheshTechnicals/GPay-Ready-Plus/blob/main/LICENSE" rel="noopener">MIT license</a></li>
+    </ul>
+  </div>
+</footer>
+
+<script src="app.js" defer></script>
+</body>
+</html>

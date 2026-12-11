@@ -1,0 +1,1 @@
+{"name":"GPay Ready Plus","short_name":"GPay Ready","description":"Fix Google Pay payments blocked by accessibility apps, no root.","start_url":"./","display":"browser","background_color":"#f5f3ec","theme_color":"#0f5c4d","icons":[{"src":"img/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"img/icon-512.png","sizes":"512x512","type":"image/png"}]}

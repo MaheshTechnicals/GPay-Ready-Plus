@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Google Pay Payment Blocked? Accessibility, Overlay and Developer Options Fix</title>
+<meta name="description" content="Step-by-step fix for Google Pay India payments blocked by accessibility services, overlay apps, Developer options or USB debugging. Manual steps and a no-root automatic fix.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#0f5c4d">
+<link rel="canonical" href="https://maheshtechnicals.github.io/GPay-Ready-Plus/fix-google-pay-payment-blocked/">
+<link rel="icon" href="../img/logo.svg" type="image/svg+xml">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Google Pay payment blocked? Fix accessibility, overlay and Developer options">
+<meta property="og:description" content="Manual steps plus a free no-root app that does it for you.">
+<meta property="og:url" content="https://maheshtechnicals.github.io/GPay-Ready-Plus/fix-google-pay-payment-blocked/">
+<meta property="og:image" content="https://maheshtechnicals.github.io/GPay-Ready-Plus/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../styles.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"GPay Ready Plus","item":"https://maheshtechnicals.github.io/GPay-Ready-Plus/"},{"@type":"ListItem","position":2,"name":"Fix Google Pay payment blocked","item":"https://maheshtechnicals.github.io/GPay-Ready-Plus/fix-google-pay-payment-blocked/"}]},
+{"@type":"TechArticle","headline":"Google Pay payment blocked? Accessibility, overlay and Developer options fix","inLanguage":"en-IN","author":{"@type":"Person","name":"Mahesh Technicals"},"mainEntityOfPage":"https://maheshtechnicals.github.io/GPay-Ready-Plus/fix-google-pay-payment-blocked/","image":"https://maheshtechnicals.github.io/GPay-Ready-Plus/img/og.png"},
+{"@type":"HowTo","name":"Fix Google Pay India payments blocked","step":[
+{"@type":"HowToStep","name":"Close screen-sharing and recording apps","text":"Exit AnyDesk, TeamViewer, screen recorders and screen filter apps."},
+{"@type":"HowToStep","name":"Turn off flagged accessibility services","text":"Open Settings, Accessibility, Installed apps and switch off services that can control or capture the screen."},
+{"@type":"HowToStep","name":"Remove overlay permission","text":"Open Settings, Apps, Special app access, Display over other apps and turn off apps you do not need."},
+{"@type":"HowToStep","name":"Turn off Developer options and USB debugging","text":"Open Settings, System, Developer options and switch the master toggle off."},
+{"@type":"HowToStep","name":"Restart the phone","text":"Restart once so Google Pay performs a fresh security check, then open it."}]}
+]}
+</script>
+</head>
+<body>
+<header class="top"><div class="wrap bar"><a class="brand" href="../"><img src="../img/logo.svg" width="32" height="32" alt=""><span>GPay Ready <b>Plus</b></span></a><div class="bar-end"><a class="btn btn-sm" href="../#download">Download</a></div></div></header>
+<main class="wrap guide">
+<p class="crumbs"><a href="../">GPay Ready Plus</a> / Guide</p>
+<h1>Google Pay payment blocked: how to fix accessibility, overlay and Developer options errors</h1>
+<p class="lede">Google Pay India refuses to pay when it sees something that could be used to watch or control your screen. These are the causes, in the order worth checking, and how to clear each one.</p>
+
+<h2>Which message are you seeing?</h2>
+<ul>
+<li><strong>&ldquo;Close any app that is displaying over your screen and retry&rdquo;</strong> or <strong>&ldquo;Please exit any apps that might be drawing over the screen&rdquo;</strong>: an overlay app is active (step 3).</li>
+<li><strong>&ldquo;Restart your phone to unblock&rdquo;</strong> or a payment block while MacroDroid, Tasker or a gesture app is on: an accessibility service is flagged (step 2).</li>
+<li><strong>&ldquo;Your device does not meet required security standards&rdquo;</strong>: root, custom ROM or unlocked bootloader. No app can fix that.</li>
+</ul>
+
+<h2>Fix it by hand</h2>
+<ol>
+<li><strong>Close screen-sharing and recording apps</strong> such as AnyDesk, TeamViewer, screen recorders and screen filters.</li>
+<li><strong>Turn off accessibility services.</strong> Settings &rsaquo; Accessibility &rsaquo; Installed apps. Switch off automation apps, launchers with gestures and anything that can control the screen. Screen readers from Google usually are allowed.</li>
+<li><strong>Remove overlay permission.</strong> Settings &rsaquo; Apps &rsaquo; Special app access &rsaquo; Display over other apps. Turn off blue-light filters, floating bubbles and quick-ball features.</li>
+<li><strong>Turn off Developer options and USB debugging.</strong> Settings &rsaquo; System &rsaquo; Developer options.</li>
+<li><strong>Restart the phone once.</strong> Recent Google Pay versions keep a cached security result, and a restart makes it check again.</li>
+</ol>
+<p class="muted">Google&rsquo;s own help page for the overlay message: <a class="link" rel="noopener" href="https://support.google.com/pay/india/answer/10728104?hl=en-GB">Close apps that display over the screen</a>.</p>
+
+<h2>Do it automatically</h2>
+<p>Doing this before every payment is tedious, and you then have to switch everything back. <a class="link" href="../">GPay Ready Plus</a> is a free, open-source app that handles it: it turns the flagged services off when you open a payment app and restores them when you leave. No root. It can also keep harmless services, like a gesture bar, switched on.</p>
+<p><a class="btn" href="../#download" style="display:inline-flex">Get the latest APK</a></p>
+
+<h2>What it cannot do</h2>
+<p>It cannot restart your phone or clear Google Pay&rsquo;s cached verdict, so a restart after turning off the flagged services is still on you. It also cannot change a rooted or custom-ROM device. <a class="link" href="https://github.com/MaheshTechnicals/GPay-Ready-Plus/blob/main/docs/GOOGLE_PAY_BLOCK.md" rel="noopener">Technical write-up</a>.</p>
+</main>
+<footer class="foot"><div class="wrap foot-in"><p class="muted">Independent open-source project, not affiliated with Google. Google Pay is a trademark of Google LLC.</p><ul class="foot-links"><li><a href="../">Home</a></li><li><a href="https://github.com/MaheshTechnicals/GPay-Ready-Plus" rel="noopener">Source</a></li></ul></div></footer>
+</body></html>
