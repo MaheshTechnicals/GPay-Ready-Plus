@@ -4,7 +4,9 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
@@ -13,26 +15,22 @@ import android.widget.Toast
 
 /**
  * Short "it worked" confirmations shown when a selected app opens (accessibility is off) or closes
- * (accessibility is back). Shown as a brief heads-up card that dismisses itself — a custom Toast view
- * can't be shown from the background on modern Android. Falls back to a plain Toast when notifications
- * are not allowed.
+ * (accessibility is back).
+ *
+ * Two delivery paths, because neither is dependable on its own across phones: a heads-up banner (some
+ * makers hide floating banners for background apps by default) and a plain Toast (always allowed from
+ * the background, but just one line). The default shows both.
  */
 object Alerts {
-    private const val CH = "events"
+    const val CH = "events"
     private const val NID = 4243
+    private const val NID_ATTENTION = 4244
 
-    fun show(ctx: Context, title: String, text: String, good: Boolean) {
-        if (!GpayFix.alertsOn(ctx)) return
-        val app = ctx.applicationContext
-        val nm = app.getSystemService(NotificationManager::class.java)
-        val allowed = Build.VERSION.SDK_INT < 33 ||
-            app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        if (nm == null || !allowed || !nm.areNotificationsEnabled()) {
-            Handler(Looper.getMainLooper()).post {
-                runCatching { Toast.makeText(app, "$title — $text", Toast.LENGTH_SHORT).show() }
-            }
-            return
-        }
+    private fun notificationsAllowed(ctx: Context, nm: NotificationManager?): Boolean =
+        nm != null && nm.areNotificationsEnabled() &&
+            (Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+
+    private fun ensureChannel(nm: NotificationManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
                 NotificationChannel(CH, "Open and close alerts", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -41,16 +39,54 @@ object Alerts {
                 },
             )
         }
+    }
+
+    fun show(ctx: Context, title: String, text: String, good: Boolean) {
+        if (!GpayFix.alertsOn(ctx)) return
+        val app = ctx.applicationContext
+        val style = GpayFix.alertStyle(app)
+        val nm = app.getSystemService(NotificationManager::class.java)
+        val canBanner = notificationsAllowed(app, nm)
+        // Toast when asked for, and ALWAYS when a banner isn't possible, so something is shown.
+        if (style != 1 || !canBanner) toast(app, "$title — $text")
+        if (style != 2 && canBanner && nm != null) {
+            ensureChannel(nm)
+            val n = Notification.Builder(app, CH)
+                .setSmallIcon(if (good) R.drawable.ic_stat_shield else R.drawable.ic_stat_sync)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setColor(if (good) 0xFF1B6B45.toInt() else 0xFFB3261E.toInt())
+                .setCategory(Notification.CATEGORY_STATUS)
+                .setShowWhen(false)
+                .setAutoCancel(true)
+                .setTimeoutAfter(3500)
+                .build()
+            runCatching { nm.notify(NID, n) }
+        }
+    }
+
+    /** Something needs the user: stays until tapped, and tapping opens the app (which may restart the service). */
+    fun attention(ctx: Context, title: String, text: String) {
+        val app = ctx.applicationContext
+        val nm = app.getSystemService(NotificationManager::class.java)
+        if (!notificationsAllowed(app, nm) || nm == null) { toast(app, "$title — $text"); return }
+        ensureChannel(nm)
+        val pi = PendingIntent.getActivity(
+            app, 1, Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val n = Notification.Builder(app, CH)
-            .setSmallIcon(if (good) R.drawable.ic_stat_shield else R.drawable.ic_stat_sync)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setColor(if (good) 0xFF1B6B45.toInt() else 0xFFB3261E.toInt())
-            .setCategory(Notification.CATEGORY_STATUS)
-            .setShowWhen(false)
-            .setAutoCancel(true)
-            .setTimeoutAfter(3500)
+            .setSmallIcon(R.drawable.ic_stat_sync)
+            .setContentTitle(title).setContentText(text)
+            .setColor(0xFFB3261E.toInt())
+            .setContentIntent(pi).setAutoCancel(true).setShowWhen(false)
             .build()
-        runCatching { nm.notify(NID, n) }
+        runCatching { nm.notify(NID_ATTENTION, n) }
+    }
+
+    private fun toast(app: Context, msg: String) {
+        Handler(Looper.getMainLooper()).post {
+            runCatching { Toast.makeText(app, msg, Toast.LENGTH_SHORT).show() }
+        }
     }
 }

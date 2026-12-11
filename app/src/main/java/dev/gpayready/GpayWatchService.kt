@@ -49,6 +49,8 @@ class GpayWatchService : Service() {
     private var retries = 0
     /** Already told the user about this visit to a target app (one alert per open, not per tick). */
     private var announced = false
+    /** The first pass only learns what is in front now; it must not replay old visits as new ones. */
+    private var seeded = false
 
     private val poll = object : Runnable {
         override fun run() {
@@ -79,14 +81,20 @@ class GpayWatchService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!startForegroundSafe()) { stopSelf(); return START_NOT_STICKY }
+        if (!startForegroundSafe()) {
+            // Android refused a background restart. Don't vanish silently: tell the user (tapping the
+            // card opens the app, which is allowed to start the service again).
+            Alerts.attention(applicationContext, "Auto restore stopped", "Android stopped it in the background. Tap to start it again.")
+            stopSelf(); return START_NOT_STICKY
+        }
         running = true
         if (thread == null) {
             thread = HandlerThread("gpaywatch").apply { start() }
             handler = Handler(thread!!.looper)
-            // Look back a few minutes on the first poll so a restarted service still learns which app is
-            // in front (it otherwise has no idea and would never restore).
-            lastQuery = System.currentTimeMillis() - 10 * 60_000L
+            // Look back on the first poll so a restarted service still learns which app is in front
+            // (it otherwise has no idea, and would never disable or restore anything).
+            lastQuery = System.currentTimeMillis() - SEED_LOOKBACK_MS
+            seeded = false
             lastTargetAt = System.currentTimeMillis()
             runCatching {
                 registerReceiver(screenReceiver, IntentFilter().apply {
@@ -106,10 +114,23 @@ class GpayWatchService : Service() {
         val events = usm.queryEvents(lastQuery - 2000, now)
         lastQuery = now
         val e = UsageEvents.Event()
+        // Walk EVERY event, not just the last one: a target app opened and closed between two polls
+        // would otherwise never be noticed (no alert, no restore).
+        var sawTarget: String? = null
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
             @Suppress("DEPRECATION")
-            if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) currentFg = e.packageName
+            if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                currentFg = e.packageName
+                if (seeded && GpayFix.isTarget(this, e.packageName)) sawTarget = e.packageName
+            }
+        }
+        seeded = true
+        if (sawTarget != null) {
+            lastTarget = sawTarget
+            armed = true
+            held = false
+            lastTargetAt = now
         }
 
         // No foreground observed yet (e.g. Usage Access not granted) → no signal, do nothing.
@@ -123,17 +144,12 @@ class GpayWatchService : Service() {
             armed = true
             held = false
             if (GpayFix.accessibilityOn(applicationContext)) GpayFix.disableForPay(applicationContext)
-            if (!announced) {
-                announced = true
-                val app = applicationContext
-                val st = GpayFix.payState(app)
-                val name = GpayFix.labelFor(app, fg)
-                if (!st.a11yOn) Alerts.show(app, "$name is open", "Accessibility is off — safe to pay", true)
-                else Alerts.show(app, "$name is open", "Accessibility is still ON — could not switch it off", false)
-            }
+            announceOpen(fg)
             return
         }
 
+        // Opened and closed between two polls: still tell the user it happened.
+        if (sawTarget != null && !announced) announceOpen(sawTarget)
         announced = false
         // A non-target app is foreground. Only restore if we were armed (i.e. we were just inside a
         // target app) and have now stayed away long enough — so the manual fix, launched from a
@@ -157,9 +173,9 @@ class GpayWatchService : Service() {
                 GpayFix.killBackground(app, GpayFix.GMS)
                 handler.postDelayed({
                     val back = GpayFix.restoreAll(app)
-                    if (back > 0 && leaving != null) {
-                        Alerts.show(app, "${GpayFix.labelFor(app, leaving)} closed", "Accessibility is back on", true)
-                    }
+                    val name = leaving?.let { GpayFix.labelFor(app, it) } ?: "App"
+                    if (back > 0) Alerts.show(app, "$name closed", "Accessibility is back on", true)
+                    else Alerts.show(app, "$name closed", "Everything is back to normal", true)
                     // restoreAll leaves the marker in place if the write failed — try again shortly.
                     if (GpayFix.fixActiveAt(app) != 0L && ++retries <= MAX_RETRIES) {
                         armed = true
@@ -168,8 +184,19 @@ class GpayWatchService : Service() {
                 }, 1200)
             } else {
                 held = true
+                val name = leaving?.let { GpayFix.labelFor(app, it) } ?: "App"
+                Alerts.show(app, "$name closed", "Accessibility stays off for the next app", true)
             }
         }
+    }
+
+    private fun announceOpen(pkg: String) {
+        if (announced) return
+        announced = true
+        val app = applicationContext
+        val name = GpayFix.labelFor(app, pkg)
+        if (!GpayFix.payState(app).a11yOn) Alerts.show(app, "$name is open", "Accessibility is off — safe to pay", true)
+        else Alerts.show(app, "$name is open", "Accessibility is still ON — could not switch it off", false)
     }
 
     /** Promote to foreground; false if the OS refuses (e.g. a background restart it won't allow). */
@@ -213,8 +240,9 @@ class GpayWatchService : Service() {
     companion object {
         private const val CH = "gpay_auto"
         @Volatile var running = false
-        private const val FAST_MS = 1500L
-        private const val IDLE_MS = 3000L
+        private const val FAST_MS = 1000L
+        private const val IDLE_MS = 2000L
+        private const val SEED_LOOKBACK_MS = 2 * 60 * 60_000L
         /** Wait this long after Google Pay leaves the foreground before restoring accessibility, so a
          *  brief mid-payment background (OTP app, bank redirect) doesn't restore early and re-block. */
         private const val RESTORE_DELAY_MS = 4000L
