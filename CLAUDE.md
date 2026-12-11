@@ -7,8 +7,9 @@ and classifies which of your apps actually trip GPay. For the user's **own perso
 open-source.
 
 - Package: `dev.gpayready`. Repo: https://github.com/gdr1999/gpay-india-accessibility-fix (MIT, owner `gdr1999`).
-- Jetpack **Compose Material 3** (dynamic color), AGP 9.4.1 + built-in Kotlin (`com.android.application` +
-  `kotlin.compose` only), Kotlin 2.4.21, minSdk 28 / targetSdk 36 / compileSdk 37.2. versionName **1.1**.
+- Jetpack **Compose Material 3** (dynamic color), AGP 9.5.3 + built-in Kotlin (`com.android.application` +
+  `kotlin.compose` only), Kotlin 2.5.0, Gradle 9.9.4, Compose BOM 2026.12.00, minSdk 28 / targetSdk 37 / compileSdk 37.2.
+  versionName **1.2** (code 3). Release = full-mode R8 + resource shrinking (`:app:assembleRelease`, ~2.2 MB, debug-signed).
 - **Latest GitHub release is v1.1**, but `main` has unreleased work (stoplight accessibility audit, honest
   "Restart the phone" relabel, overlay manager). Cut **v1.2** when the audit flow is confirmed on device.
 
