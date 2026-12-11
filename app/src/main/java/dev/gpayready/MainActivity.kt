@@ -1,8 +1,6 @@
 package dev.gpayready
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,53 +12,110 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import dev.gpayready.ui.AppAvatar
+import dev.gpayready.ui.AppSwitch
+import dev.gpayready.ui.GPayTheme
+import dev.gpayready.ui.GlyphTile
+import dev.gpayready.ui.ListRow
+import dev.gpayready.ui.LocalNotifier
+import dev.gpayready.ui.NoteKind
+import dev.gpayready.ui.NotifyHost
+import dev.gpayready.ui.Notifier
+import dev.gpayready.ui.Panel
+import dev.gpayready.ui.Pill
+import dev.gpayready.ui.PrimaryButton
+import dev.gpayready.ui.Reveal
+import dev.gpayready.ui.RowDivider
+import dev.gpayready.ui.SectionHeader
+import dev.gpayready.ui.Space
+import dev.gpayready.ui.TonalButton
+import dev.gpayready.ui.pressable
+import dev.gpayready.ui.rememberNotifier
+import dev.gpayready.ui.status
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -71,52 +126,71 @@ class MainActivity : ComponentActivity() {
         if (GpayFix.autoEnabled(this) && GpayFix.hasUsageAccess(this)) {
             runCatching { GpayWatchService.start(this) }
         }
-        setContent { AppTheme { Root() } }
+        setContent { GPayTheme { Root() } }
     }
-}
-
-@Composable
-private fun AppTheme(content: @Composable () -> Unit) {
-    val ctx = LocalContext.current
-    val dark = isSystemInDarkTheme()
-    val scheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
 }
 
 @Composable
 private fun Root() {
     val ctx = LocalContext.current
+    val host = remember { SnackbarHostState() }
+    val notifier = rememberNotifier(host)
     var onboarding by remember { mutableStateOf(!GpayFix.onboarded(ctx)) }
-    if (onboarding) {
-        Onboarding(onDone = { GpayFix.setOnboarded(ctx, true); onboarding = false })
-    } else {
-        Screen(onHowItWorks = { onboarding = true })
+
+    CompositionLocalProvider(LocalNotifier provides notifier) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Crossfade(onboarding, animationSpec = tween(320), label = "root") { showing ->
+                if (showing) {
+                    OnboardingScreen(onDone = { GpayFix.setOnboarded(ctx, true); onboarding = false })
+                } else {
+                    HomeScreen(onHowItWorks = { onboarding = true })
+                }
+            }
+            NotifyHost(host, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
+        }
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Home
+// ---------------------------------------------------------------------------------------------
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Screen(onHowItWorks: () -> Unit) {
+private fun HomeScreen(onHowItWorks: () -> Unit) {
     val ctx = LocalContext.current
+    val notify = LocalNotifier.current
     var tick by remember { mutableIntStateOf(0) }
     var autoOn by remember { mutableStateOf(GpayFix.autoEnabled(ctx)) }
-    var showPicker by remember { mutableStateOf(false) }
-    var homeDialogPkg by remember { mutableStateOf<String?>(null) }
-    var tileDialogPkg by remember { mutableStateOf<String?>(null) }
-    var pendingImagePkg by remember { mutableStateOf<String?>(null) }
-    var showOverlay by remember { mutableStateOf(false) }
-    val overlaySuspects = remember { OverlayApps.suspects(ctx) }
-    var showAudit by remember { mutableStateOf(false) }
+    var pendingAuto by remember { mutableStateOf(false) }
+    var debugOn by remember { mutableStateOf(GpayFix.debugMode(ctx)) }
 
+    var showPicker by remember { mutableStateOf(false) }
+    var showOverlay by remember { mutableStateOf(false) }
+    var showAudit by remember { mutableStateOf(false) }
+    var showRestart by remember { mutableStateOf(false) }
+    var showSetup by remember { mutableStateOf(false) }
+    var homeSheetPkg by remember { mutableStateOf<String?>(null) }
+    var tileSheetPkg by remember { mutableStateOf<String?>(null) }
+    var pendingImagePkg by remember { mutableStateOf<String?>(null) }
+
+    val overlaySuspects = remember { OverlayApps.suspects(ctx) }
     val granted = remember(tick) { GpayFix.isWriteGranted(ctx) }
     val pay = remember(tick) { GpayFix.payState(ctx) }
     val targets = remember(tick) { GpayFix.targetPackages(ctx) }
-    var debugOn by remember { mutableStateOf(GpayFix.debugMode(ctx)) }
+    val controlCount = remember(tick) { A11yAudit.controllingCount(ctx) }
+
+    fun enableAuto(): Boolean {
+        if (!GpayFix.hasUsageAccess(ctx)) {
+            pendingAuto = true
+            notify.show("Allow Usage Access for GPay Ready, then come back", NoteKind.Info)
+            ctx.startActivity(GpayFix.usageAccessSettings())
+            return false
+        }
+        GpayFix.setAutoEnabled(ctx, true); autoOn = true; pendingAuto = false
+        GpayWatchService.start(ctx)
+        return true
+    }
 
     LaunchedEffect(tick) { GpayFix.rememberIfOn(ctx) }
     // Keep the status live (it can change from the automation / tile / another app).
@@ -124,676 +198,465 @@ private fun Screen(onHowItWorks: () -> Unit) {
         while (true) {
             delay(1500); tick++
             if (GpayFix.debugMode(ctx)) runCatching { DebugStatus.post(ctx) }
+            // Back from the Usage Access screen with the permission granted → finish turning Auto on.
+            if (pendingAuto && GpayFix.hasUsageAccess(ctx)) {
+                if (enableAuto()) notify.show("Auto restore is on", NoteKind.Success)
+            }
         }
     }
 
-    val requestNotif = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { tick++ }
+    val requestNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     fun needsNotifPerm() = Build.VERSION.SDK_INT >= 33 &&
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-    // Debug mode defaults on → ask for notification permission once so the status can actually show.
-    LaunchedEffect(Unit) { if (GpayFix.debugMode(ctx) && needsNotifPerm()) requestNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    LaunchedEffect(Unit) {
+        if (GpayFix.debugMode(ctx) && needsNotifPerm()) requestNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
 
-    val pickIcon = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
+    val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val pkg = pendingImagePkg
-        if (uri != null && pkg != null) {
-            val bmp = loadBitmap(ctx, uri)
-            pinToHome(ctx, pkg, bmp)
-        }
+        if (uri != null && pkg != null) pinToHome(ctx, pkg, loadBitmap(ctx, uri), notify)
         pendingImagePkg = null
     }
 
-    if (showPicker) {
-        AppPickerDialog(
-            selected = GpayFix.targetPackages(ctx),
-            onDone = { pkgs -> GpayFix.setTargetPackages(ctx, pkgs); showPicker = false; tick++ },
-            onDismiss = { showPicker = false },
-        )
-    }
-    homeDialogPkg?.let { pkg ->
-        HomeIconDialog(
+    // ---- sheets ----
+    if (showPicker) AppPickerSheet(
+        selected = targets,
+        onDone = { pkgs -> GpayFix.setTargetPackages(ctx, pkgs); tick++ },
+        onDismiss = { showPicker = false },
+    )
+    homeSheetPkg?.let { pkg ->
+        HomeIconSheet(
             pkg = pkg,
-            onPickImage = { pendingImagePkg = pkg; homeDialogPkg = null
-                pickIcon.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-            onChosen = { bmp -> pinToHome(ctx, pkg, bmp); homeDialogPkg = null },
-            onDismiss = { homeDialogPkg = null },
+            onPickImage = {
+                pendingImagePkg = pkg
+                pickIcon.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onChosen = { bmp -> pinToHome(ctx, pkg, bmp, notify) },
+            onDismiss = { homeSheetPkg = null },
         )
     }
-    tileDialogPkg?.let { pkg ->
-        TileIconDialog(
-            pkg = pkg,
-            onConfirm = { spec -> addTileForApp(ctx, pkg, spec); tileDialogPkg = null },
-            onDismiss = { tileDialogPkg = null },
-        )
+    tileSheetPkg?.let { pkg ->
+        TileIconSheet(pkg, onConfirm = { spec -> addTileForApp(ctx, pkg, spec, notify) }, onDismiss = { tileSheetPkg = null })
     }
-    if (showOverlay) OverlayAppsDialog(overlaySuspects, onDismiss = { showOverlay = false })
-    if (showAudit) A11yAuditDialog(granted = granted, onChanged = { tick++ }, onDismiss = { showAudit = false })
+    if (showOverlay) OverlaySheet(overlaySuspects, onDismiss = { showOverlay = false })
+    if (showAudit) A11yAuditSheet(granted, onChanged = { tick++ }, onDismiss = { showAudit = false })
+    if (showRestart) RestartSheet(onDismiss = { showRestart = false })
+    if (showSetup) SetupSheet(granted, onDismiss = { showSetup = false })
 
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text("GPay Ready") },
-            actions = { TextButton(onClick = onHowItWorks) { Text("How it works") } },
-        )
-    }) { pad ->
-        Column(
-            Modifier.padding(pad).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Spacer(Modifier.height(2.dp))
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-            // Pay-ready status (debug mode)
-            PayStatusCard(granted = granted, pay = pay, debugOn = debugOn,
-                onToggleDebug = { on ->
-                    GpayFix.setDebugMode(ctx, on); debugOn = on
-                    if (on && needsNotifPerm()) requestNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    tick++
-                })
+    // ---- sections ----
+    val statusSection: @Composable () -> Unit = {
+        Reveal(0) { StatusHero(granted, pay, onSetup = { showSetup = true }) }
+    }
 
-            // BUTTON 1 — Select apps
-            ActionCard(Icons.Filled.Star, Color(0xFF6366F1), "Select apps",
-                if (targets.isEmpty()) "Choose the apps to fix"
-                else "${targets.size} selected · tap to change") { showPicker = true }
-
-            // Per-app cards (each has: Fix & open, Add to Home, Add QS tile, Restore-on-close)
-            targets.forEach { pkg ->
-                AppCard(
-                    pkg = pkg, tick = tick,
-                    onRun = { GpayFix.runFixFor(ctx, pkg); tick++ },
-                    onAddHome = { homeDialogPkg = pkg },
-                    onAddTile = { tileDialogPkg = pkg },
-                    onToggleRestore = { on -> GpayFix.setRestoreOnClose(ctx, pkg, on); tick++ },
-                    onRemove = { GpayFix.removeTarget(ctx, pkg); tick++ },
-                )
-            }
-
-            // Auto automation
-            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconChip(Icons.Filled.Notifications, Color(0xFF6366F1))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Auto (Usage Access)", fontWeight = FontWeight.Bold)
-                        Text("Off while a selected app is open; restores on close (per-app, above)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val appsSection: @Composable () -> Unit = {
+        Reveal(1) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                SectionHeader("Your apps") {
+                    TextButton(onClick = { showPicker = true }) {
+                        Text(if (targets.isEmpty()) "Choose" else "Edit", style = MaterialTheme.typography.labelLarge)
                     }
-                    Switch(checked = autoOn, onCheckedChange = { on ->
-                        if (on && !GpayFix.hasUsageAccess(ctx)) {
-                            toast(ctx, "Grant Usage Access to GPay Ready, then toggle again")
-                            ctx.startActivity(GpayFix.usageAccessSettings()); return@Switch
+                }
+                if (targets.isEmpty()) {
+                    EmptyApps(onChoose = { showPicker = true })
+                } else {
+                    Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                        targets.forEach { pkg ->
+                            androidx.compose.runtime.key(pkg) {
+                                AppCard(
+                                    pkg = pkg, tick = tick, autoOn = autoOn,
+                                    onRun = { GpayFix.runFixFor(ctx, pkg); tick++ },
+                                    onAddHome = { homeSheetPkg = pkg },
+                                    onAddTile = { tileSheetPkg = pkg },
+                                    onToggleRestore = { on ->
+                                        GpayFix.setRestoreOnClose(ctx, pkg, on)
+                                        // "Restore on close" only does anything while Auto is running — so
+                                        // turning it on also turns Auto on (asking for Usage Access if needed).
+                                        if (on && !autoOn) enableAuto()
+                                        tick++
+                                    },
+                                    onNeedAuto = { enableAuto() },
+                                    onRemove = {
+                                        val before = GpayFix.targetPackages(ctx)
+                                        GpayFix.removeTarget(ctx, pkg); tick++
+                                        notify.show(
+                                            "Removed ${GpayFix.labelFor(ctx, pkg)}", NoteKind.Info, "Undo",
+                                        ) { GpayFix.setTargetPackages(ctx, before); tick++ }
+                                    },
+                                )
+                            }
                         }
-                        GpayFix.setAutoEnabled(ctx, on); autoOn = on
-                        if (on) GpayWatchService.start(ctx) else GpayWatchService.stop(ctx)
-                    })
+                    }
                 }
             }
+        }
+    }
 
-            // Accessibility audit — classify which services GPay flags (can control/capture) vs safe ones,
-            // and turn off only the risky ones (keep the harmless ones on permanently).
-            val controlCount = remember(tick) { A11yAudit.controllingCount(ctx) }
-            ActionCard(Icons.Filled.Warning,
-                if (controlCount > 0) Color(0xFFB26A00) else Color(0xFF1B7F3B),
-                "Accessibility audit" + if (controlCount > 0) " ($controlCount trip GPay)" else " (all clear)",
-                "See which services GPay blocks — turn off only those, keep the rest") { showAudit = true }
-
-            // Overlay apps — "Display over other apps" trips GPay's KNOWN_OVERLAYS check (and breaks
-            // browser popups). We can't toggle another app's overlay no-root, but we can jump you to each.
-            if (overlaySuspects.isNotEmpty()) {
-                ActionCard(Icons.Filled.Warning, Color(0xFFB26A00),
-                    "Apps that can draw over GPay (${overlaySuspects.size})",
-                    "Overlays can block payments — tap to turn each one off") { showOverlay = true }
-            }
-
-            // Stuck/latched block — on GPay 356 only a reboot clears it (force-stop was tested: it doesn't).
-            ActionCard(Icons.Filled.Refresh, Color(0xFFB3261E), "Still blocked? Restart the phone",
-                "GPay 356: only a reboot clears the latch — a force-stop won't. (Tap for Play Services force-stop, for older versions.)") {
-                runCatching { ctx.startActivity(GpayFix.appInfoIntent(GpayFix.GMS)) }
-                toast(ctx, "GPay 356 needs a phone restart. (Force-stop only helps older versions.)")
-            }
-
-            // Restore / share
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = {
-                    val n = GpayFix.restoreAfterUse(ctx)
-                    toast(ctx, if (n > 0) "Restored $n service(s)" else "Nothing saved to restore yet")
-                    tick++
-                }, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Restore")
-                }
-                OutlinedButton(onClick = { shareApk(ctx) }, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Filled.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Share")
+    val autoSection: @Composable () -> Unit = {
+        Reveal(2) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                SectionHeader("Automation")
+                Panel {
+                    ListRow(
+                        "Auto restore",
+                        subtitle = if (autoOn) "Accessibility comes back when you close a selected app"
+                        else "Switch services back on automatically after you pay",
+                        leading = { GlyphTile(Icons.Filled.Refresh) },
+                        trailing = {
+                            AppSwitch(autoOn, { on ->
+                                if (on) enableAuto()
+                                else { GpayFix.setAutoEnabled(ctx, false); autoOn = false; pendingAuto = false; GpayWatchService.stop(ctx) }
+                            })
+                        },
+                    )
+                    RowDivider()
+                    ListRow(
+                        "Status notification",
+                        subtitle = "A glanceable “ready to pay?” card in the shade",
+                        leading = { GlyphTile(Icons.Filled.Notifications) },
+                        trailing = {
+                            AppSwitch(debugOn, { on ->
+                                GpayFix.setDebugMode(ctx, on); debugOn = on
+                                if (on && needsNotifPerm()) requestNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                tick++
+                            })
+                        },
+                    )
                 }
             }
+        }
+    }
 
-            // Setup section
-            Spacer(Modifier.height(6.dp))
-            Text("One-time setup (no root)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Text("Connect your phone to a PC / Mac once and run this (you never need the PC / Mac again):",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SetupCommand()
-            Spacer(Modifier.height(24.dp))
+    val checksSection: @Composable () -> Unit = {
+        Reveal(3) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                SectionHeader("Check your phone")
+                val s = MaterialTheme.status
+                Panel {
+                    ListRow(
+                        "Accessibility check",
+                        subtitle = "See which services Google Pay blocks",
+                        leading = {
+                            GlyphTile(
+                                if (controlCount > 0) Icons.Filled.Warning else Icons.Filled.Check,
+                                container = if (controlCount > 0) s.warnContainer else s.okContainer,
+                                tint = if (controlCount > 0) s.onWarnContainer else s.onOkContainer,
+                            )
+                        },
+                        trailing = {
+                            if (controlCount > 0) Pill("$controlCount block", s.badContainer, s.onBadContainer)
+                            else Pill("All clear", s.okContainer, s.onOkContainer)
+                        },
+                        onClick = { showAudit = true },
+                    )
+                    if (overlaySuspects.isNotEmpty()) {
+                        RowDivider()
+                        ListRow(
+                            "Apps drawing over the screen",
+                            subtitle = "Overlays can stop Google Pay from running",
+                            leading = { GlyphTile(Icons.Filled.Info, s.warnContainer, s.onWarnContainer) },
+                            trailing = { Pill("${overlaySuspects.size}", s.warnContainer, s.onWarnContainer) },
+                            onClick = { showOverlay = true },
+                        )
+                    }
+                    RowDivider()
+                    ListRow(
+                        "Still blocked?",
+                        subtitle = "Why a restart is needed on Google Pay 356",
+                        leading = { GlyphTile(Icons.Filled.Refresh, s.badContainer, s.onBadContainer) },
+                        trailing = { Chevron() },
+                        onClick = { showRestart = true },
+                    )
+                }
+            }
+        }
+    }
+
+    val toolsSection: @Composable () -> Unit = {
+        Reveal(4) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                SectionHeader("More")
+                Panel {
+                    ListRow(
+                        "Restore now",
+                        subtitle = "Turn your saved services back on",
+                        leading = { GlyphTile(Icons.Filled.Refresh) },
+                        trailing = { Chevron() },
+                        onClick = {
+                            val n = GpayFix.restoreAfterUse(ctx)
+                            if (n > 0) notify.show("Restored $n service${if (n > 1) "s" else ""}", NoteKind.Success)
+                            else notify.show("Nothing saved to restore yet", NoteKind.Info)
+                            tick++
+                        },
+                    )
+                    RowDivider()
+                    ListRow(
+                        "One-time setup",
+                        subtitle = if (granted) "Permission granted" else "Needed once, over adb",
+                        leading = { GlyphTile(Icons.Filled.Settings) },
+                        trailing = { Chevron() },
+                        onClick = { showSetup = true },
+                    )
+                    RowDivider()
+                    ListRow(
+                        "Share GPay Ready",
+                        subtitle = "Send the app to a friend",
+                        leading = { GlyphTile(Icons.Filled.Share) },
+                        trailing = { Chevron() },
+                        onClick = { shareApk(ctx, notify) },
+                    )
+                }
+            }
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            LargeTopAppBar(
+                title = { Text("GPay Ready") },
+                actions = {
+                    IconButton(onClick = onHowItWorks) { Icon(Icons.Filled.Info, "How it works") }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+                scrollBehavior = scroll,
+            )
+        },
+    ) { pad ->
+        BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
+            val wide = maxWidth >= 840.dp
+            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+                if (wide) {
+                    Row(
+                        Modifier.widthIn(max = 1040.dp).fillMaxWidth().padding(horizontal = Space.gutter).padding(bottom = Space.xxl),
+                        horizontalArrangement = Arrangement.spacedBy(Space.xl),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xl)) {
+                            statusSection(); appsSection()
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xl)) {
+                            autoSection(); checksSection(); toolsSection()
+                        }
+                    }
+                } else {
+                    Column(
+                        Modifier.widthIn(max = Space.maxContent).fillMaxWidth().padding(horizontal = Space.gutter).padding(bottom = Space.xxl),
+                        verticalArrangement = Arrangement.spacedBy(Space.xl),
+                    ) {
+                        statusSection(); appsSection(); autoSection(); checksSection(); toolsSection()
+                    }
+                }
+            }
         }
     }
 }
 
-// --- per-app card ---
+@Composable
+private fun Chevron() {
+    Icon(
+        Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp),
+    )
+}
 
-@OptIn(ExperimentalMaterial3Api::class)
+// ---------------------------------------------------------------------------------------------
+// Status hero
+// ---------------------------------------------------------------------------------------------
+
+private enum class Readiness { NeedsSetup, NotReady, Ready }
+
+@Composable
+private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> Unit) {
+    val s = MaterialTheme.status
+    val state = when {
+        !granted -> Readiness.NeedsSetup
+        pay.ready -> Readiness.Ready
+        else -> Readiness.NotReady
+    }
+    val container by animateColorAsState(
+        when (state) { Readiness.Ready -> s.okContainer; Readiness.NotReady -> s.warnContainer; Readiness.NeedsSetup -> s.badContainer },
+        tween(400), label = "heroBg",
+    )
+    val content by animateColorAsState(
+        when (state) { Readiness.Ready -> s.onOkContainer; Readiness.NotReady -> s.onWarnContainer; Readiness.NeedsSetup -> s.onBadContainer },
+        tween(400), label = "heroFg",
+    )
+    Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.extraLarge, color = container, contentColor = content) {
+        Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).clip(CircleShape).background(content.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                    Crossfade(state, animationSpec = tween(300), label = "heroIcon") { st ->
+                        Icon(if (st == Readiness.Ready) Icons.Filled.Check else Icons.Filled.Warning, null, Modifier.size(26.dp))
+                    }
+                }
+                Spacer(Modifier.width(Space.lg))
+                AnimatedContent(
+                    state, label = "heroText",
+                    transitionSpec = {
+                        (fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 4 }) togetherWith
+                            (fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 4 })
+                    },
+                ) { st ->
+                    Column {
+                        Text(
+                            when (st) {
+                                Readiness.Ready -> "Ready to pay"
+                                Readiness.NotReady -> "Not ready yet"
+                                Readiness.NeedsSetup -> "Setup needed"
+                            },
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
+                        Text(
+                            when (st) {
+                                Readiness.Ready -> "Everything Google Pay checks is switched off."
+                                Readiness.NotReady -> "Something is still on. Run an app below to switch it off."
+                                Readiness.NeedsSetup -> "Grant one permission over adb so the app can switch things off."
+                            },
+                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                }
+            }
+
+            if (granted) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
+                    StateChip("Accessibility", pay.a11yOn, Modifier.weight(1f))
+                    StateChip("Dev options", pay.devOn, Modifier.weight(1f))
+                    StateChip("USB debug", pay.usbOn, Modifier.weight(1f))
+                }
+                Text(
+                    "A “device doesn't meet security standards” message is a different check (Play Integrity) that this app can't change.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else {
+                dev.gpayready.CommandBlock()
+                PrimaryButton("Open setup guide", onSetup, container = content, content = container)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StateChip(label: String, on: Boolean, modifier: Modifier = Modifier) {
+    val s = MaterialTheme.status
+    val dot by animateColorAsState(if (on) s.warn else s.ok, tween(300), label = "chipDot")
+    Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)) {
+        Column(Modifier.padding(horizontal = Space.md, vertical = Space.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (on) "On" else "Off", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Text(
+                label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Apps
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun EmptyApps(onChoose: () -> Unit) {
+    Panel {
+        Column(Modifier.fillMaxWidth().padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally) {
+            GlyphTile(Icons.Filled.Add, size = 48.dp)
+            Text(
+                "No apps yet", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = Space.lg),
+            )
+            Text(
+                "Choose Google Pay, your bank, or any app that blocks payments while accessibility is on.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Space.xs, bottom = Space.lg),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            PrimaryButton("Choose apps", onChoose, icon = Icons.Filled.Add)
+        }
+    }
+}
+
 @Composable
 private fun AppCard(
-    pkg: String, tick: Int,
-    onRun: () -> Unit, onAddHome: () -> Unit, onAddTile: () -> Unit, onToggleRestore: (Boolean) -> Unit,
-    onRemove: () -> Unit,
+    pkg: String, tick: Int, autoOn: Boolean,
+    onRun: () -> Unit, onAddHome: () -> Unit, onAddTile: () -> Unit,
+    onToggleRestore: (Boolean) -> Unit, onNeedAuto: () -> Unit, onRemove: () -> Unit,
 ) {
     val ctx = LocalContext.current
+    val s = MaterialTheme.status
     val label = remember(pkg) { GpayFix.labelFor(ctx, pkg) }
     val restoreOn = remember(pkg, tick) { GpayFix.restoreOnClose(ctx, pkg) }
-    Surface(shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    var menu by remember { mutableStateOf(false) }
+
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(pkg)
-                Spacer(Modifier.width(12.dp))
+                AppAvatar(pkg, 48.dp)
+                Spacer(Modifier.width(Space.lg))
                 Column(Modifier.weight(1f)) {
-                    Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(pkg, style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                IconButton(onClick = onRemove) {
-                    Icon(Icons.Filled.Close, contentDescription = "Remove $label",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Button(onClick = onRun, modifier = Modifier.fillMaxWidth().height(46.dp),
-                shape = RoundedCornerShape(14.dp)) {
-                Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                Text("Test", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = onAddHome, modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Home")
-                }
-                FilledTonalButton(onClick = onAddTile, modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Icon(Icons.Filled.Star, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("QS tile")
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More options for $label") }
+                    DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
+                        DropdownMenuItem(text = { Text("Remove from list") }, onClick = { menu = false; onRemove() })
+                    }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+
+            PrimaryButton("Run fix and open", onRun, icon = Icons.Filled.PlayArrow)
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                TonalButton("Home screen", onAddHome, Modifier.weight(1f), Icons.Filled.Home)
+                TonalButton("Quick tile", onAddTile, Modifier.weight(1f), Icons.Filled.Star)
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Restore accessibility on close", style = MaterialTheme.typography.bodyMedium)
-                    Text(if (restoreOn) "On — turns it back on when you leave"
-                    else "Off — stays off (for apps that deep-link into Google Pay)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Restore on close", style = MaterialTheme.typography.bodyLarge)
+                    AnimatedContent(
+                        when {
+                            restoreOn && !autoOn -> 2
+                            restoreOn -> 1
+                            else -> 0
+                        },
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "restoreHint",
+                    ) { mode ->
+                        when (mode) {
+                            1 -> Text("Services come back when you leave", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            2 -> Text(
+                                "Needs Auto restore — tap to turn it on", style = MaterialTheme.typography.bodyMedium,
+                                color = s.warn, modifier = Modifier.pressable(onClick = onNeedAuto),
+                            )
+                            else -> Text("Stays off, for apps that hand off to Google Pay", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
-                Switch(checked = restoreOn, onCheckedChange = onToggleRestore)
+                AppSwitch(restoreOn, onToggleRestore)
             }
         }
     }
 }
 
-@Composable
-private fun AppIcon(pkg: String, size: Int = 44) {
-    val ctx = LocalContext.current
-    val bmp = remember(pkg) { TileIcons.appIconBitmap(ctx, pkg, 128) }
-    if (bmp != null) {
-        Image(bmp.asImageBitmap(), null,
-            Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)))
-    } else {
-        IconChip(Icons.Filled.Star, Color(0xFF6366F1), size)
-    }
-}
-
-// --- Add-to-Home icon-source dialog (app icon / icon pack / image) ---
-
-@Composable
-private fun HomeIconDialog(pkg: String, onPickImage: () -> Unit, onChosen: (Bitmap?) -> Unit, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
-    val packs = remember { IconPacks.installed(ctx) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        title = { Text("Home-screen icon") },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                item {
-                    Row(Modifier.fillMaxWidth().clickable { onChosen(TileIcons.appIconBitmap(ctx, pkg, 192)) }
-                        .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AppIcon(pkg, 36); Spacer(Modifier.width(12.dp)); Text("App's own icon")
-                    }
-                    Row(Modifier.fillMaxWidth().clickable { onPickImage() }.padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        IconChip(Icons.Filled.Add, Color(0xFF8B5CF6), 36); Spacer(Modifier.width(12.dp))
-                        Text("Choose an image…")
-                    }
-                    if (packs.isNotEmpty()) {
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        Text("Icon packs", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 4.dp))
-                    }
-                }
-                items(packs) { pack ->
-                    Row(Modifier.fillMaxWidth().clickable {
-                        val icon = IconPacks.iconFor(ctx, pack.pkg, pkg)
-                        if (icon == null) toast(ctx, "This pack has no icon for the app — using its own icon")
-                        onChosen(icon ?: TileIcons.appIconBitmap(ctx, pkg, 192))
-                    }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AppIcon(pack.pkg, 36); Spacer(Modifier.width(12.dp))
-                        Text(pack.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                if (packs.isEmpty()) item {
-                    Text("No icon packs installed.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-                }
-            }
-        },
-    )
-}
-
-// --- QS-tile icon dialog (app logo / emoji glyph) ---
-
-// Built-in monochrome glyphs that Quick Settings tints white, exactly like the system tiles.
-private val TILE_ICONS = listOf(
-    "ic_tile_payment", "ic_tile_bank", "ic_tile_wallet", "ic_tile_bolt", "ic_tile_lock",
-    "ic_tile_shield", "ic_tile_star", "ic_tile_scan", "ic_tile_phone",
-)
-
-@Composable
-private fun TileIconDialog(pkg: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
-    val label = remember(pkg) { GpayFix.labelFor(ctx, pkg) }
-    // spec: "d:<drawable>" (white glyph) | "" (app logo) | "e:<emoji>"
-    var spec by remember { mutableStateOf("d:ic_tile_payment") }
-    var custom by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { onConfirm(spec) }) { Text("Add tile") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        title = { Text("Tile icon for $label") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("White icons — match your Quick Settings tiles",
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TILE_ICONS.chunked(5).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { name ->
-                            val sel = spec == "d:$name"
-                            val id = remember(name) { ctx.resources.getIdentifier(name, "drawable", ctx.packageName) }
-                            Surface(
-                                onClick = { spec = "d:$name"; custom = "" },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (sel) MaterialTheme.colorScheme.primary else Color(0xFF3A3A3C),
-                                modifier = Modifier.size(46.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    if (id != 0) Icon(painterResource(id), null, tint = Color.White, modifier = Modifier.size(24.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-                // App-logo option
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { spec = ""; custom = "" }
-                    .background(if (spec.isBlank()) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                    .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(pkg, 30); Spacer(Modifier.width(10.dp)); Text("App logo", Modifier.weight(1f))
-                    if (spec.isBlank()) Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
-                }
-                // Custom emoji / symbol
-                OutlinedTextField(
-                    value = custom,
-                    onValueChange = { v -> custom = v.take(4); spec = if (v.isBlank()) "d:ic_tile_payment" else "e:${v.take(4)}" },
-                    singleLine = true, label = { Text("Or type an emoji / symbol") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text("Quick Settings tints tile icons to one colour; the white icons above read best.",
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-    )
-}
-
-@Composable
-private fun SetupCommand() {
-    val ctx = LocalContext.current
-    val cmd = "adb shell pm grant dev.gpayready android.permission.WRITE_SECURE_SETTINGS"
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()) {
-        Text(cmd, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-    }
-    TextButton(onClick = {
-        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-            .setPrimaryClip(ClipData.newPlainText("cmd", cmd))
-        toast(ctx, "Copied")
-    }) { Text("Copy adb command") }
-}
-
-// --- onboarding ---
-
-private data class Page(val icon: ImageVector, val color: Color, val title: String, val body: String, val showCmd: Boolean = false)
-
-@Composable
-private fun Onboarding(onDone: () -> Unit) {
-    val pages = listOf(
-        Page(Icons.Filled.PlayArrow, Color(0xFF6366F1), "Pay without the hassle",
-            "Some apps (Google Pay, banks) block or misbehave when an accessibility app — MacroDroid, a custom launcher, a gesture app — is enabled. GPay Ready turns accessibility OFF while you use the app and back ON after. No root, no Shizuku."),
-        Page(Icons.Filled.Warning, Color(0xFFF59E0B), "One-time setup (needs a PC / Mac once)",
-            "Grant one permission over adb, once. You never need the PC / Mac again. Copy the command below.", showCmd = true),
-        Page(Icons.Filled.Add, Color(0xFF8B5CF6), "Add it to your Home screen",
-            "Add any app's card to your Home screen (your own image or an icon pack), or as a Quick Settings tile. It then acts like the app itself: you tap it, it quietly turns accessibility + Developer Options OFF in the background, then opens the app normally. (The Test button in each card does the same, for trying it.)"),
-        Page(Icons.Filled.CheckCircle, Color(0xFF10B981), "Turn on Auto to restore",
-            "Flip the Auto toggle on (it asks for Usage Access once). Accessibility and Developer Options then switch back ON automatically the moment you close the app — so your other apps keep working. Per app, you can keep it OFF on close, for apps that deep-link into Google Pay to pay."),
-    )
-    val state = rememberPagerState(pageCount = { pages.size })
-    val scope = rememberCoroutineScope()
-    val last = state.currentPage == pages.lastIndex
-
-    Scaffold { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().padding(24.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDone) { Text("Skip") }
-            }
-            HorizontalPager(state = state, modifier = Modifier.weight(1f)) { i ->
-                val p = pages[i]
-                Column(
-                    Modifier.fillMaxSize().padding(8.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    IconChip(p.icon, p.color, size = 72)
-                    Spacer(Modifier.height(24.dp))
-                    Text(p.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(12.dp))
-                    Text(p.body, style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (p.showCmd) { Spacer(Modifier.height(16.dp)); SetupCommand() }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.Center) {
-                repeat(pages.size) { i ->
-                    val sel = i == state.currentPage
-                    Box(Modifier.padding(4.dp).size(if (sel) 10.dp else 8.dp)
-                        .clip(CircleShape)
-                        .background(if (sel) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)))
-                }
-            }
-            Button(
-                onClick = { if (last) onDone() else scope.launch { state.animateScrollToPage(state.currentPage + 1) } },
-                modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
-            ) { Text(if (last) "Get started" else "Next") }
-        }
-    }
-}
-
-// --- app picker dialog ---
-
-@Composable
-private fun AppPickerDialog(selected: List<String>, onDone: (List<String>) -> Unit, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
-    val all = remember { GpayFix.launchableApps(ctx) }
-    val picked = remember { mutableStateListOf<String>().apply { addAll(selected) } }
-    var q by remember { mutableStateOf("") }
-    val shown = remember(q) {
-        if (q.isBlank()) all else all.filter { it.label.contains(q, true) || it.pkg.contains(q, true) }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { onDone(picked.toList()) }) { Text("Done (${picked.size})") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        title = { Text("Choose apps") },
-        text = {
-            Column {
-                OutlinedTextField(q, { q = it }, singleLine = true,
-                    placeholder = { Text("Search apps") }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                    items(shown) { app ->
-                        val on = app.pkg in picked
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                if (on) picked.remove(app.pkg) else picked.add(app.pkg)
-                            }.padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = on, onCheckedChange = {
-                                if (it) { if (app.pkg !in picked) picked.add(app.pkg) } else picked.remove(app.pkg)
-                            })
-                            Spacer(Modifier.width(4.dp))
-                            AppIcon(app.pkg, 32)
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(app.pkg, style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-    )
-}
-
-// --- overlay ("Display over other apps") manager ---
-
-@Composable
-private fun OverlayAppsDialog(apps: List<GpayFix.AppItem>, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-        title = { Text("Apps drawing over the screen") },
-        text = {
-            Column {
-                Text("Any of these with “Display over other apps” on can make Google Pay block you (and break browser popups). Android won't let this app turn them off for you — tap one to open its toggle and turn it OFF yourself. Tip: when your browser popups work again, the overlay is gone.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(apps) { app ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                runCatching { ctx.startActivity(OverlayApps.settingsIntent(app.pkg)) }
-                            }.padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            AppIcon(app.pkg, 34)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(app.pkg, style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Text("Turn off ›", style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
-            }
-        },
-    )
-}
-
-// --- accessibility audit (classify + selectively disable) ---
-
-@Composable
-private fun A11yAuditDialog(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
-    var version by remember { mutableStateOf(0) }
-    val svcs = remember(version) { A11yAudit.services(ctx) }
-    val controlOn = svcs.count { it.enabled && it.tier == A11yAudit.Tier.CONTROL }
-    val red = Color(0xFFB3261E); val amber = Color(0xFFB26A00); val green = Color(0xFF1B7F3B)
-    fun tierColor(t: A11yAudit.Tier) = when (t) {
-        A11yAudit.Tier.CONTROL -> red; A11yAudit.Tier.READ -> amber; A11yAudit.Tier.MINIMAL -> green
-    }
-    fun tierLabel(t: A11yAudit.Tier) = when (t) {
-        A11yAudit.Tier.CONTROL -> "Controls device"; A11yAudit.Tier.READ -> "Reads screen"; A11yAudit.Tier.MINIMAL -> "Safe"
-    }
-    fun openA11ySettings() = runCatching { ctx.startActivity(GpayFix.accessibilitySettings()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-        title = { Text("Which apps trip Google Pay") },
-        text = {
-            Column {
-                Text("Google Pay blocks accessibility services that can control or capture the screen — not all of them. Turn off the red ones (keep the rest), then reboot to clear the block.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.padding(top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    listOf(red to "Blocks GPay", amber to "Maybe", green to "Safe").forEach { (c, t) ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Box(Modifier.size(12.dp).clip(CircleShape).background(c))
-                            Text(t, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-                if (!granted) {
-                    Spacer(Modifier.height(6.dp))
-                    Surface(color = amber.copy(alpha = 0.12f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        Text("The lights work with no setup. To switch services off in one tap, do the one-time adb setup (on the main screen) — or just turn them off yourself in Settings → Accessibility.",
-                            Modifier.padding(10.dp), style = MaterialTheme.typography.labelSmall, color = amber)
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                if (granted && controlOn > 0) {
-                    Button(onClick = { A11yAudit.disableControlling(ctx); version++; onChanged() },
-                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = red)) {
-                        Text("Turn off all $controlOn controlling service(s)")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                } else if (!granted) {
-                    OutlinedButton(onClick = { openA11ySettings() }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Open Accessibility settings")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-                LazyColumn(Modifier.heightIn(max = 340.dp)) {
-                    items(svcs) { s ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            // stoplight
-                            Box(Modifier.size(14.dp).clip(CircleShape).background(tierColor(s.tier)))
-                            Spacer(Modifier.width(10.dp))
-                            AppIcon(s.pkg, 34)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(s.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Surface(color = tierColor(s.tier).copy(alpha = 0.15f), shape = RoundedCornerShape(6.dp)) {
-                                        Text(tierLabel(s.tier), Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                            style = MaterialTheme.typography.labelSmall, color = tierColor(s.tier))
-                                    }
-                                    Text(s.powers(), style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            if (granted) {
-                                Switch(checked = s.enabled, onCheckedChange = { on ->
-                                    A11yAudit.setEnabled(ctx, s.component, on); version++; onChanged()
-                                })
-                            } else if (s.enabled) {
-                                TextButton(onClick = { openA11ySettings() }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                    Text("Settings ›", style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-                    }
-                }
-                Text("Heuristic from each service's capabilities — confirm by rebooting and paying. “Reads screen”/“Safe” can usually stay on.",
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-    )
-}
-
-// --- shared bits ---
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ActionCard(icon: ImageVector, color: Color, title: String, subtitle: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconChip(icon, color)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PayStatusCard(
-    granted: Boolean, pay: GpayFix.PayState, debugOn: Boolean,
-    onToggleDebug: (Boolean) -> Unit,
-) {
-    val green = Color(0xFF1B7F3B); val amber = Color(0xFFB26A00); val red = Color(0xFFB3261E)
-    val ready = granted && pay.ready
-    val color = when { !granted -> red; ready -> green; else -> amber }
-    Surface(color = color.copy(alpha = 0.12f), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(if (ready) Icons.Filled.CheckCircle else Icons.Filled.Warning, null, tint = color)
-                Column(Modifier.weight(1f)) {
-                    Text(when {
-                        !granted -> "Needs one-time adb setup (below)"
-                        ready -> "Ready to pay"
-                        else -> "Not ready — something is still on"
-                    }, fontWeight = FontWeight.Bold, color = color)
-                    Text("Debug mode — notifies you when all are off",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = debugOn, onCheckedChange = onToggleDebug)
-            }
-            if (debugOn && granted) {
-                StatusRow("Accessibility", pay.a11yOn)
-                StatusRow("Developer Options", pay.devOn)
-                StatusRow("USB debugging", pay.usbOn)
-                Text("A different block — “device doesn't meet security standards” — is a Play Integrity check (beta OS, root, or an uncertified build), not these toggles, and can't be fixed by this app.",
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatusRow(label: String, on: Boolean) {
-    val green = Color(0xFF1B7F3B); val amber = Color(0xFFB26A00)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(if (!on) Icons.Filled.CheckCircle else Icons.Filled.Warning, null,
-            tint = if (!on) green else amber, modifier = Modifier.size(18.dp))
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Text(if (on) "ON" else "OFF", fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.labelMedium, color = if (!on) green else amber)
-    }
-}
-
-@Composable
-private fun IconChip(icon: ImageVector, color: Color, size: Int = 40) {
-    Surface(color = color.copy(alpha = 0.16f), shape = RoundedCornerShape(if (size >= 64) 20.dp else 12.dp),
-        modifier = Modifier.size(size.dp)) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = color, modifier = Modifier.size((size * 0.5).dp)) }
-    }
-}
-
-// --- actions ---
-
-private fun toast(ctx: Context, s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
+// ---------------------------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------------------------
 
 private fun loadBitmap(ctx: Context, uri: Uri): Bitmap? = runCatching {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -803,9 +666,9 @@ private fun loadBitmap(ctx: Context, uri: Uri): Bitmap? = runCatching {
     }.copy(Bitmap.Config.ARGB_8888, false)
 }.getOrNull()
 
-private fun addTileForApp(ctx: Context, pkg: String, spec: String) {
+private fun addTileForApp(ctx: Context, pkg: String, spec: String, notify: Notifier) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        toast(ctx, "Add the tile from the Quick Settings edit screen"); return
+        notify.show("Add the tile from the Quick Settings edit screen", NoteKind.Info); return
     }
     val slot = GpayFix.assignTileSlot(ctx, pkg)
     GpayFix.setTileIcon(ctx, slot, spec)
@@ -814,10 +677,10 @@ private fun addTileForApp(ctx: Context, pkg: String, spec: String) {
         ctx.getSystemService(android.app.StatusBarManager::class.java)?.requestAddTileService(
             SlotTileService.componentFor(ctx, slot), label, TileIcons.forSlot(ctx, slot), {}, {},
         )
-    }.onFailure { toast(ctx, "Add the tile from the Quick Settings edit screen") }
+    }.onFailure { notify.show("Add the tile from the Quick Settings edit screen", NoteKind.Info) }
 }
 
-private fun shareApk(ctx: Context) {
+private fun shareApk(ctx: Context, notify: Notifier) {
     runCatching {
         val apk = File(ctx.applicationInfo.sourceDir)
         val dest = File(ctx.cacheDir, "GPayReady.apk").also { apk.copyTo(it, overwrite = true) }
@@ -829,12 +692,14 @@ private fun shareApk(ctx: Context) {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         ctx.startActivity(Intent.createChooser(send, "Share GPay Ready").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.onFailure { toast(ctx, "Couldn't share: ${it.message}") }
+    }.onFailure { notify.show("Couldn't share the app", NoteKind.Warning) }
 }
 
-private fun pinToHome(ctx: Context, pkg: String, bmp: Bitmap?) {
+private fun pinToHome(ctx: Context, pkg: String, bmp: Bitmap?, notify: Notifier) {
     val sm = ctx.getSystemService(ShortcutManager::class.java)
-    if (sm == null || !sm.isRequestPinShortcutSupported) { toast(ctx, "Your launcher doesn't support pinning"); return }
+    if (sm == null || !sm.isRequestPinShortcutSupported) {
+        notify.show("Your launcher doesn't support pinning", NoteKind.Warning); return
+    }
     val icon = if (bmp != null) Icon.createWithBitmap(bmp) else Icon.createWithResource(ctx, R.drawable.ic_launcher_fg)
     val target = Intent(ctx, DispatchActivity::class.java)
         .setAction(Intent.ACTION_VIEW)
@@ -843,6 +708,6 @@ private fun pinToHome(ctx: Context, pkg: String, bmp: Bitmap?) {
     val info = ShortcutInfo.Builder(ctx, "pin_$pkg")
         .setShortLabel(GpayFix.labelFor(ctx, pkg))
         .setIcon(icon).setIntent(target).build()
-    runCatching { sm.requestPinShortcut(info, null); toast(ctx, "Added to Home screen") }
-        .onFailure { toast(ctx, "Couldn't pin: ${it.message}") }
+    runCatching { sm.requestPinShortcut(info, null); notify.show("Added to Home screen", NoteKind.Success) }
+        .onFailure { notify.show("Couldn't add to Home screen", NoteKind.Warning) }
 }

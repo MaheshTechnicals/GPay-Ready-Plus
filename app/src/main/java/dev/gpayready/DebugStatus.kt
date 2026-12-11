@@ -27,14 +27,14 @@ object DebugStatus {
                 },
             )
         }
-        fun tick(off: Boolean) = if (off) "✅" else "❌" // ✅ / ❌
-        val short = "Accessibility ${tick(!s.a11yOn)}   Dev Options ${tick(!s.devOn)}   USB debug ${tick(!s.usbOn)}"
-        val title = if (s.ready) "✅ Ready to pay" else "⚠️ Not ready — something is still ON"
+        fun tick(off: Boolean) = if (off) "Off" else "ON"
+        val short = "Accessibility ${tick(!s.a11yOn)}  ·  Developer options ${tick(!s.devOn)}  ·  USB debugging ${tick(!s.usbOn)}"
+        val title = if (s.ready) "Ready to pay" else "Not ready yet"
         val detail = buildString {
-            appendLine("${tick(!s.a11yOn)} Accessibility: ${if (s.a11yOn) "ON" else "OFF"}")
-            appendLine("${tick(!s.devOn)} Developer Options: ${if (s.devOn) "ON" else "OFF"}")
-            appendLine("${tick(!s.usbOn)} USB debugging: ${if (s.usbOn) "ON" else "OFF"}")
-            append(if (s.ready) "\nAll off — safe to pay." else "\nTurn the ❌ item(s) off before paying.")
+            appendLine("Accessibility: ${tick(!s.a11yOn)}")
+            appendLine("Developer options: ${tick(!s.devOn)}")
+            appendLine("USB debugging: ${tick(!s.usbOn)}")
+            append(if (s.ready) "\nEverything is off. Safe to pay." else "\nSwitch off whatever still says ON before paying.")
         }
         val pi = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -44,6 +44,7 @@ object DebugStatus {
             .setSmallIcon(R.drawable.ic_launcher_fg)
             .setContentTitle(title)
             .setContentText(short)
+            .setColor(if (s.ready) 0xFF1B6B45.toInt() else 0xFF8A5100.toInt())
             .setStyle(Notification.BigTextStyle().bigText(detail))
             .setContentIntent(pi)
             .setOnlyAlertOnce(true)
