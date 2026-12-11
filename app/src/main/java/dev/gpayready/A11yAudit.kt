@@ -83,7 +83,8 @@ object A11yAudit {
 
     /** Turn OFF every currently-enabled CONTROL-tier service; returns how many were turned off. */
     fun disableControlling(ctx: Context): Int {
-        val control = services(ctx).filter { it.enabled && it.tier == Tier.CONTROL }
+        val keep = GpayFix.keepSet(ctx)
+        val control = services(ctx).filter { it.enabled && it.tier == Tier.CONTROL && it.component.lowercase() !in keep }
         control.forEach { setEnabled(ctx, it.component, false) }
         return control.size
     }
@@ -91,7 +92,8 @@ object A11yAudit {
     /** Cheap count for the home screen (polled every couple of seconds): no label loading. */
     fun controllingCount(ctx: Context): Int = runCatching {
         val am = ctx.getSystemService(AccessibilityManager::class.java) ?: return 0
-        val on = enabledSet(ctx).map { it.lowercase() }.toSet()
+        val keep = GpayFix.keepSet(ctx)
+        val on = enabledSet(ctx).map { it.lowercase() }.filter { it !in keep }.toSet()
         if (on.isEmpty()) return 0
         am.installedAccessibilityServiceList.count { info ->
             val si = info.resolveInfo?.serviceInfo ?: return@count false

@@ -160,8 +160,22 @@ object GpayFix {
         ctx.checkCallingOrSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) ==
             PackageManager.PERMISSION_GRANTED
 
-    fun accessibilityOn(ctx: Context): Boolean =
-        !Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).isNullOrBlank()
+    /** Accessibility counts as "on" only while a service the user has NOT chosen to keep is enabled. */
+    fun accessibilityOn(ctx: Context): Boolean {
+        val keep = keepSet(ctx)
+        return Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty()
+            .split(":").any { it.isNotBlank() && it.lowercase() !in keep }
+    }
+
+    // --- services the user wants to stay ON while paying (e.g. a gesture-navigation app) ---
+    private const val KEY_KEEP = "keep_on"
+    fun keepSet(ctx: Context): Set<String> =
+        prefs(ctx).getString(KEY_KEEP, "").orEmpty().split(":").filter { it.isNotBlank() }.map { it.lowercase() }.toSet()
+    fun setKept(ctx: Context, component: String, on: Boolean) {
+        val next = keepSet(ctx).toMutableSet()
+        if (on) next.add(component.lowercase()) else next.remove(component.lowercase())
+        prefs(ctx).edit().putString(KEY_KEEP, next.joinToString(":")).apply()
+    }
 
     fun devOptionsOn(ctx: Context): Boolean =
         runCatching { Settings.Global.getInt(ctx.contentResolver, DEV, 0) == 1 }.getOrDefault(false)
@@ -210,8 +224,11 @@ object GpayFix {
             val saved = prefs(ctx).getString(KEY_SAVED, "").orEmpty()
             prefs(ctx).edit().putString(KEY_SAVED, if (merge) mergeServices(saved, cur) else cur).apply()
         }
-        Settings.Secure.putString(ctx.contentResolver, ENABLED_A11Y, "")
-        Settings.Secure.putInt(ctx.contentResolver, A11Y_ENABLED, 0)
+        // Everything goes off except the services the user chose to keep on.
+        val keep = keepSet(ctx)
+        val kept = cur.split(":").filter { it.isNotBlank() && it.lowercase() in keep }
+        Settings.Secure.putString(ctx.contentResolver, ENABLED_A11Y, kept.joinToString(":"))
+        Settings.Secure.putInt(ctx.contentResolver, A11Y_ENABLED, if (kept.isEmpty()) 0 else 1)
         Log.i(TAG, "accessibility OFF @ ${System.currentTimeMillis()}")
         true
     }.getOrDefault(false)

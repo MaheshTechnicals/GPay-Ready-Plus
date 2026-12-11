@@ -455,7 +455,9 @@ fun A11yAuditSheet(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Uni
     val s = MaterialTheme.status
     var version by remember { mutableStateOf(0) }
     val svcs = remember(version) { A11yAudit.services(ctx) }
-    val controlOn = svcs.count { it.enabled && it.tier == A11yAudit.Tier.CONTROL }
+    var keepVersion by remember { mutableStateOf(0) }
+    val keep = remember(keepVersion) { GpayFix.keepSet(ctx) }
+    val controlOn = svcs.count { it.enabled && it.tier == A11yAudit.Tier.CONTROL && it.component.lowercase() !in keep }
 
     fun tierContainer(t: A11yAudit.Tier) = when (t) {
         A11yAudit.Tier.CONTROL -> s.badContainer; A11yAudit.Tier.READ -> s.warnContainer; A11yAudit.Tier.MINIMAL -> s.okContainer
@@ -518,8 +520,16 @@ fun A11yAuditSheet(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Uni
                 Panel {
                     Column {
                         svcs.forEachIndexed { idx, sv ->
+                            val kept = sv.component.lowercase() in keep
                             ListRow(
                                 sv.label,
+                                onClick = {
+                                    GpayFix.setKept(ctx, sv.component, !kept); keepVersion++; onChanged()
+                                    notify.show(
+                                        if (!kept) "${sv.label} will stay on while you pay" else "${sv.label} will be turned off while you pay",
+                                        if (!kept && sv.tier == A11yAudit.Tier.CONTROL) NoteKind.Warning else NoteKind.Info,
+                                    )
+                                },
                                 leading = {
                                     Box {
                                         AppAvatar(sv.pkg, 40.dp)
@@ -535,7 +545,8 @@ fun A11yAuditSheet(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Uni
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(Space.sm),
                                     ) {
-                                        Pill(tierLabel(sv.tier), tierContainer(sv.tier), tierOn(sv.tier))
+                                        if (kept) Pill("Stays on", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                                        else Pill(tierLabel(sv.tier), tierContainer(sv.tier), tierOn(sv.tier))
                                         Text(
                                             sv.powers(), style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
@@ -560,7 +571,7 @@ fun A11yAuditSheet(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Uni
             }
 
             Text(
-                "A guide based on what each service can do — confirm by restarting and paying. Services marked “Reads screen” or “Safe” can usually stay on.",
+                "Tap a service to keep it on while you pay — GPay Ready will leave it alone when it switches accessibility off. Services marked “Reads screen” or “Safe” can usually stay on; “Blocks GPay” ones may stop payments.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
