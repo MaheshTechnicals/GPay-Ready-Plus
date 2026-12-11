@@ -31,6 +31,10 @@ object GpayFix {
 
     private const val PREFS = "gpayready"
     private const val KEY_SAVED = "saved_a11y"
+    // Persisted "the fix turned things off and has not restored yet" marker. Survives the watcher
+    // service being killed/restarted, which is what lets restore still happen afterwards.
+    private const val KEY_FIX_AT = "fix_active_at"
+    private const val KEY_FIX_PKG = "fix_active_pkg"
     private const val KEY_AUTO = "auto_enabled"
     private const val KEY_TARGET = "target_pkg"      // legacy single (migrated)
     private const val KEY_TARGETS = "target_pkgs"    // newline-joined, ordered; first = primary
@@ -158,10 +162,32 @@ object GpayFix {
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$pkg"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    /** Save the currently-enabled accessibility services, then turn them all OFF. */
-    fun disableAccessibility(ctx: Context): Boolean = runCatching {
+    /** When the fix last turned things off and hasn't restored yet (0 = nothing pending). */
+    fun fixActiveAt(ctx: Context): Long = prefs(ctx).getLong(KEY_FIX_AT, 0L)
+    /** The app the pending fix was run for (null if unknown). */
+    fun fixTarget(ctx: Context): String? = prefs(ctx).getString(KEY_FIX_PKG, null)
+    private fun markFix(ctx: Context, pkg: String?, keepTime: Boolean) {
+        val e = prefs(ctx).edit()
+        if (!keepTime || fixActiveAt(ctx) == 0L) e.putLong(KEY_FIX_AT, System.currentTimeMillis())
+        if (pkg != null) e.putString(KEY_FIX_PKG, pkg)
+        e.apply()
+    }
+    private fun clearFix(ctx: Context) = prefs(ctx).edit().remove(KEY_FIX_AT).remove(KEY_FIX_PKG).apply()
+
+    /** Union of two colon-separated service lists, keeping order and dropping blanks/duplicates. */
+    private fun mergeServices(a: String, b: String): String =
+        (a.split(":") + b.split(":")).filter { it.isNotBlank() }.distinct().joinToString(":")
+
+    /** Save the currently-enabled accessibility services, then turn them all OFF.
+     *  [merge] = a fix is already pending: some automation apps re-enable themselves the instant they are
+     *  switched off, so what is "on" now is only a PART of the user's set — union it into the saved list
+     *  instead of overwriting it, or restore would bring back just that one service. */
+    fun disableAccessibility(ctx: Context, merge: Boolean = false): Boolean = runCatching {
         val cur = Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty()
-        if (cur.isNotBlank()) prefs(ctx).edit().putString(KEY_SAVED, cur).apply()
+        if (cur.isNotBlank()) {
+            val saved = prefs(ctx).getString(KEY_SAVED, "").orEmpty()
+            prefs(ctx).edit().putString(KEY_SAVED, if (merge) mergeServices(saved, cur) else cur).apply()
+        }
         Settings.Secure.putString(ctx.contentResolver, ENABLED_A11Y, "")
         Settings.Secure.putInt(ctx.contentResolver, A11Y_ENABLED, 0)
         Log.i(TAG, "accessibility OFF @ ${System.currentTimeMillis()}")
@@ -172,7 +198,11 @@ object GpayFix {
      *  correct set — even if accessibility happened to be off the last time the fix ran. */
     fun rememberIfOn(ctx: Context) {
         val cur = Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty()
-        if (cur.isNotBlank()) prefs(ctx).edit().putString(KEY_SAVED, cur).apply()
+        if (cur.isBlank()) return
+        val saved = prefs(ctx).getString(KEY_SAVED, "").orEmpty()
+        // While a fix is pending, a partial "on" set must never shrink the saved list.
+        val next = if (fixActiveAt(ctx) != 0L) mergeServices(saved, cur) else cur
+        prefs(ctx).edit().putString(KEY_SAVED, next).apply()
     }
 
     fun savedCount(ctx: Context): Int =
@@ -182,10 +212,12 @@ object GpayFix {
      *  Returns how many services were restored (0 = nothing was saved to restore). */
     fun restoreAccessibility(ctx: Context): Int {
         val saved = prefs(ctx).getString(KEY_SAVED, "").orEmpty()
-        if (saved.isBlank()) return 0
+        if (saved.isBlank()) { clearFix(ctx); return 0 }
         return runCatching {
             Settings.Secure.putString(ctx.contentResolver, ENABLED_A11Y, saved)
             Settings.Secure.putInt(ctx.contentResolver, A11Y_ENABLED, 1)
+            // Only now is the fix really undone; a failed write leaves the marker so it gets retried.
+            clearFix(ctx)
             val n = saved.split(":").count { it.isNotBlank() }
             Log.i(TAG, "accessibility RESTORED ($n) @ ${System.currentTimeMillis()}")
             n
@@ -194,12 +226,16 @@ object GpayFix {
 
     /** Turn OFF Developer Options + USB debugging + Wireless debugging, remembering their prior state so
      *  [restoreDevOptions] can put back exactly what was on. Banking apps read these as a risk signal. */
-    fun disableDevOptions(ctx: Context): Boolean = runCatching {
+    fun disableDevOptions(ctx: Context, keepSaved: Boolean = false): Boolean = runCatching {
         val cr = ctx.contentResolver
         fun g(k: String) = runCatching { Settings.Global.getInt(cr, k, 0) }.getOrDefault(0)
-        prefs(ctx).edit()
-            .putInt(KEY_SAVED_DEV, g(DEV)).putInt(KEY_SAVED_ADB, g(ADB)).putInt(KEY_SAVED_ADB_WIFI, g(ADB_WIFI))
-            .apply()
+        // A second run while a fix is pending would read the already-OFF values and overwrite the
+        // saved "was on" state with 0, so Developer Options / USB debugging never came back.
+        if (!keepSaved) {
+            prefs(ctx).edit()
+                .putInt(KEY_SAVED_DEV, g(DEV)).putInt(KEY_SAVED_ADB, g(ADB)).putInt(KEY_SAVED_ADB_WIFI, g(ADB_WIFI))
+                .apply()
+        }
         runCatching { Settings.Global.putInt(cr, ADB, 0) }
         runCatching { Settings.Global.putInt(cr, ADB_WIFI, 0) }
         runCatching { Settings.Global.putInt(cr, DEV, 0) }
@@ -216,9 +252,11 @@ object GpayFix {
     }
 
     /** The full "get ready to pay" state: accessibility OFF + Developer Options / debugging OFF. */
-    fun disableForPay(ctx: Context) {
-        disableAccessibility(ctx)
-        disableDevOptions(ctx)
+    fun disableForPay(ctx: Context, pkg: String? = null) {
+        val pending = fixActiveAt(ctx) != 0L
+        disableAccessibility(ctx, merge = pending)
+        disableDevOptions(ctx, keepSaved = pending)
+        markFix(ctx, pkg, keepTime = pending)
     }
 
     /** Restore everything the fix turned off (Developer Options + accessibility). Returns a11y count. */
@@ -259,7 +297,10 @@ object GpayFix {
     /** The full fix for ONE app: accessibility OFF + Developer Options / USB-debugging OFF → stop that
      *  app + Play Services → open it. Used by the per-app home icon and Quick Settings tile. */
     fun runFixFor(ctx: Context, pkg: String, open: Boolean = true) {
-        disableForPay(ctx)
+        disableForPay(ctx, pkg)
+        // Entry points like the tile / Home icon never open the app's UI, so make sure the watcher that
+        // does the restoring is alive (it can be killed by the OS or never started after an update).
+        if (autoEnabled(ctx) && hasUsageAccess(ctx)) runCatching { GpayWatchService.start(ctx) }
         killBackground(ctx, pkg)
         killBackground(ctx, GMS)
         if (debugMode(ctx)) runCatching { DebugStatus.post(ctx) }

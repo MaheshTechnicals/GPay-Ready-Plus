@@ -41,6 +41,10 @@ class GpayWatchService : Service() {
      *  e.g. food-delivery / shopping apps that deep-link into Google Pay to pay, are set NOT to
      *  restore on close, so leaving them keeps accessibility off on the way to Google Pay). */
     private var lastTarget: String? = null
+    /** Set when we left an app that is set NOT to restore on close (it hands off to Google Pay). While
+     *  held, the "fix was left pending" fallback below must not undo that on purpose. */
+    private var held = false
+    private var retries = 0
 
     private val poll = object : Runnable {
         override fun run() {
@@ -56,7 +60,9 @@ class GpayWatchService : Service() {
         if (thread == null) {
             thread = HandlerThread("gpaywatch").apply { start() }
             handler = Handler(thread!!.looper)
-            lastQuery = System.currentTimeMillis()
+            // Look back a few minutes on the first poll so a restarted service still learns which app is
+            // in front (it otherwise has no idea and would never restore).
+            lastQuery = System.currentTimeMillis() - 10 * 60_000L
             lastTargetAt = System.currentTimeMillis()
             handler.post(poll)
         }
@@ -85,6 +91,7 @@ class GpayWatchService : Service() {
             lastTargetAt = now
             lastTarget = fg
             armed = true
+            held = false
             if (GpayFix.accessibilityOn(applicationContext)) GpayFix.disableForPay(applicationContext)
             return
         }
@@ -94,16 +101,31 @@ class GpayWatchService : Service() {
         // non-target screen, is NOT instantly undone, but closing a target app DOES restore. Skip the
         // restore if the app we just left is set NOT to restore on close (an affiliate that heads into
         // Google Pay) — accessibility must stay off so the payment isn't blocked.
-        if (armed && now - lastTargetAt >= RESTORE_DELAY_MS) {
+        // The fix can also be left pending without us having watched the target open: the watcher was
+        // killed in between, or the app never opened. A persisted marker covers that, so after a while
+        // away from every target the fix is still undone instead of leaving accessibility off forever.
+        val fixAt = GpayFix.fixActiveAt(applicationContext)
+        val stale = fixAt != 0L && !held && now - fixAt >= STALE_FIX_MS
+        if ((armed || stale) && now - lastTargetAt >= RESTORE_DELAY_MS) {
+            val app = applicationContext
+            val leaving = lastTarget ?: GpayFix.fixTarget(app)
             armed = false
-            if (GpayFix.restoreOnClose(applicationContext, lastTarget)) {
+            if (leaving == null || GpayFix.restoreOnClose(app, leaving)) {
                 // Kill the app we just left (+ Play Services) BEFORE restoring accessibility, then wait a
                 // beat so their live AccessibilityStateChange listeners are gone first. Restoring while
                 // Google Pay's process is still alive re-latches the block on the next open.
-                val app = applicationContext
-                lastTarget?.let { GpayFix.killBackground(app, it) }
+                leaving?.let { GpayFix.killBackground(app, it) }
                 GpayFix.killBackground(app, GpayFix.GMS)
-                handler.postDelayed({ GpayFix.restoreAll(app) }, 1200)
+                handler.postDelayed({
+                    GpayFix.restoreAll(app)
+                    // restoreAll leaves the marker in place if the write failed — try again shortly.
+                    if (GpayFix.fixActiveAt(app) != 0L && ++retries <= MAX_RETRIES) {
+                        armed = true
+                        lastTargetAt = System.currentTimeMillis() + RETRY_DELAY_MS
+                    } else retries = 0
+                }, 1200)
+            } else {
+                held = true
             }
         }
     }
@@ -140,6 +162,10 @@ class GpayWatchService : Service() {
         /** Wait this long after Google Pay leaves the foreground before restoring accessibility, so a
          *  brief mid-payment background (OTP app, bank redirect) doesn't restore early and re-block. */
         private const val RESTORE_DELAY_MS = 4000L
+        /** A pending fix whose app was never seen opening is undone after this long away from targets. */
+        private const val STALE_FIX_MS = 45_000L
+        private const val RETRY_DELAY_MS = 10_000L
+        private const val MAX_RETRIES = 5
         fun start(ctx: Context) {
             val i = Intent(ctx, GpayWatchService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
