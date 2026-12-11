@@ -78,6 +78,10 @@ private val PAGES = listOf(
         "Everything comes back",
         "Turn on Auto and your accessibility services return the moment you close the app. For apps that hand off to Google Pay, you can keep them off instead.",
     ),
+    OnbPage(
+        "Allow what it needs",
+        "Tap Allow on each row. They turn green as you come back. You can finish this later from Settings → Permissions.",
+    ),
 )
 
 @Composable
@@ -109,15 +113,16 @@ fun OnboardingScreen(onDone: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Spacer(Modifier.height(Space.sm))
-                    Box(Modifier.fillMaxWidth().heightIn(min = 220.dp).padding(vertical = Space.lg), contentAlignment = Alignment.Center) {
+                    if (i != 4) Box(Modifier.fillMaxWidth().heightIn(min = 220.dp).padding(vertical = Space.lg), contentAlignment = Alignment.Center) {
                         when (i) {
                             0 -> TogglesIllustration()
                             1 -> TerminalIllustration()
                             2 -> ShortcutsIllustration()
-                            else -> RestoreIllustration()
+                            3 -> RestoreIllustration()
+                            else -> Unit
                         }
                     }
-                    Spacer(Modifier.height(Space.lg))
+                    Spacer(Modifier.height(if (i == 4) Space.sm else Space.lg))
                     Text(
                         PAGES[i].title, style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Start,
@@ -132,6 +137,10 @@ fun OnboardingScreen(onDone: () -> Unit) {
                     if (i == 1) {
                         Spacer(Modifier.height(Space.lg))
                         dev.gpayready.CommandBlock(Modifier.padding(horizontal = Space.xs))
+                    }
+                    if (i == 4) {
+                        Spacer(Modifier.height(Space.lg))
+                        dev.gpayready.PermissionList(onSecure = { scope.launch { state.animateScrollToPage(1) } })
                     }
                     Spacer(Modifier.height(Space.lg))
                 }

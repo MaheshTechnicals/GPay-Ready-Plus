@@ -183,6 +183,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     var showRestart by remember { mutableStateOf(false) }
     var showSetup by remember { mutableStateOf(false) }
     var showAppearance by remember { mutableStateOf(false) }
+    var showPerms by remember { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = showSettings) { showSettings = false }
     var homeSheetPkg by remember { mutableStateOf<String?>(null) }
@@ -268,6 +269,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     if (showAudit) A11yAuditSheet(granted, onChanged = { tick++ }, onDismiss = { showAudit = false })
     if (showRestart) RestartSheet(onDismiss = { showRestart = false })
     if (showSetup) SetupSheet(granted, onDismiss = { showSetup = false })
+    if (showPerms) PermissionsSheet(onSecure = { showSetup = true }, onChanged = { tick++ }, onDismiss = { showPerms = false })
     if (showAppearance) AppearanceSheet(onDismiss = { showAppearance = false })
 
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
@@ -327,6 +329,28 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    val permSection: @Composable () -> Unit = {
+        Reveal(1) {
+            val missing = remember(tick) { Perms.missing(ctx) }
+            val st = MaterialTheme.status
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Panel {
+                    ListRow(
+                        "Permissions",
+                        subtitle = if (missing == 0) "Everything is allowed" else "$missing still need${if (missing == 1) "s" else ""} your OK",
+                        leading = { GlyphTile(if (missing == 0) Icons.Filled.Check else Icons.Filled.Warning, if (missing == 0) st.okContainer else st.warnContainer, if (missing == 0) st.onOkContainer else st.onWarnContainer) },
+                        trailing = {
+                            if (missing > 0) Pill("$missing to allow", st.warnContainer, st.onWarnContainer)
+                            else Pill("All set", st.okContainer, st.onOkContainer)
+                            Spacer(Modifier.width(Space.xs)); Chevron()
+                        },
+                        onClick = { showPerms = true },
+                    )
                 }
             }
         }
@@ -526,7 +550,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(Space.xl),
                         ) {
                             if (settings) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xl)) { autoSection() }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xl)) { permSection(); autoSection() }
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xl)) { toolsSection() }
                             } else {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xl)) { statusSection(); appsSection() }
@@ -538,7 +562,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                             Modifier.widthIn(max = Space.maxContent).fillMaxWidth().padding(horizontal = Space.gutter).padding(bottom = Space.xxl),
                             verticalArrangement = Arrangement.spacedBy(Space.xl),
                         ) {
-                            if (settings) { autoSection(); toolsSection() }
+                            if (settings) { permSection(); autoSection(); toolsSection() }
                             else { statusSection(); appsSection(); checksSection() }
                         }
                     }
