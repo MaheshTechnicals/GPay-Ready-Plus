@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "GPayReady"
+rootProject.name = "GPayReadyPlus"
 include(":app")

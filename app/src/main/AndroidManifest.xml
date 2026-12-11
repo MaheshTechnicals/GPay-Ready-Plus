@@ -29,7 +29,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
-        android:theme="@style/Theme.GPayReady">
+        android:theme="@style/Theme.GPayReadyPlus">
 
         <activity
             android:name=".MainActivity"
@@ -44,7 +44,7 @@
             android:name=".DispatchActivity"
             android:exported="true"
             android:excludeFromRecents="true"
-            android:taskAffinity="dev.gpayready.dispatch"
+            android:taskAffinity="com.gpayreadyplus.dispatch"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <activity
@@ -104,8 +104,8 @@
             android:name=".RunReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="dev.gpayready.RUN" />
-                <action android:name="dev.gpayready.RESTORE" />
+                <action android:name="com.gpayreadyplus.RUN" />
+                <action android:name="com.gpayreadyplus.RESTORE" />
             </intent-filter>
         </receiver>
 

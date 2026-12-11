@@ -1,0 +1,41 @@
+name: Bug report
+description: Something does not work, or did not restore.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+      placeholder: Pixel 8, Android 16
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: GPay Ready Plus version
+      placeholder: 1.2
+    validations:
+      required: true
+  - type: input
+    id: gpay
+    attributes:
+      label: App you were paying with, and its version
+      placeholder: Google Pay India 356.1.6
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: I have checked
+      options:
+        - label: Settings → Permissions shows everything as allowed.
+        - label: I ran the adb grant again after reinstalling.

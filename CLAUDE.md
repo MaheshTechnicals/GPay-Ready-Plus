@@ -1,4 +1,4 @@
-# GPay Ready — agent handoff & build notes
+# GPay Ready Plus — agent handoff & build notes
 
 A tiny **no-root** Android app that helps you pay with Google Pay (and other UPI/banking apps) when you
 run legitimate **accessibility automation apps** (MacroDroid, Tasker, gesture/sidebar apps). It turns off
@@ -6,12 +6,15 @@ the accessibility services Google Pay flags (plus Developer Options / USB debugg
 and classifies which of your apps actually trip GPay. For the user's **own personal use**; also published
 open-source.
 
-- Package: `dev.gpayready`. Repo: https://github.com/gdr1999/gpay-india-accessibility-fix (MIT, owner `gdr1999`).
+- Package: `com.gpayreadyplus` (renamed from `dev.gpayready` in 1.2; installs side by side with the old app). Repo: https://github.com/MaheshTechnicals/gpay-india-accessibility-fix (MIT, owner `MaheshTechnicals`; original app by `gdr1999`).
 - Jetpack **Compose Material 3** (dynamic color), AGP 9.5.3 + built-in Kotlin (`com.android.application` +
   `kotlin.compose` only), Kotlin 2.5.0, Gradle 9.9.4, Compose BOM 2026.12.00, minSdk 28 / targetSdk 37 / compileSdk 37.2.
-  versionName **1.2** (code 3). Release = full-mode R8 + resource shrinking (`:app:assembleRelease`, ~2.2 MB, debug-signed).
-- **Latest GitHub release is v1.1**, but `main` has unreleased work (stoplight accessibility audit, honest
-  "Restart the phone" relabel, overlay manager). Cut **v1.2** when the audit flow is confirmed on device.
+  versionName **1.2** (code 3). Release = full-mode R8 + resource shrinking (`:app:assembleRelease`, ~2.5 MB per ABI).
+- Releases are cut by `.github/workflows/release.yml` (manual **Run workflow**): it needs the four signing secrets
+  (`ANDROID_SIGNING_KEY` base64, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_ALIAS`, `ANDROID_KEY_PASSWORD`), a
+  `## [<versionName>]` section in `CHANGELOG.md`, and produces `app-<abi>-release.apk` for arm64-v8a, armeabi-v7a,
+  x86, x86_64 and universal (ABI splits are enabled only when a Release task is requested). Locally, without
+  `ANDROID_KEYSTORE_PATH`, the release build falls back to the debug key. `ci.yml` runs tests + lint on PRs.
 
 > **READ THE BLOCKER SECTION BELOW BEFORE PROPOSING A "FIX."** The core problem is largely **unsolvable
 > no-root** on current Google Pay. Many obvious ideas were tested on-device and failed — don't repeat them.
@@ -20,18 +23,16 @@ open-source.
 ```bash
 export JAVA_HOME="/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
 export ANDROID_HOME="/opt/homebrew/share/android-commandlinetools"
-cd "/Users/gaurav/Projects/GPayReady"
+cd <repo root>
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 # ONE-TIME grant (per install — see gotchas), no root:
-adb shell pm grant dev.gpayready android.permission.WRITE_SECURE_SETTINGS
+adb shell pm grant com.gpayreadyplus android.permission.WRITE_SECURE_SETTINGS
 ```
 Test device: user's Pixel 11, **Android 17 (QPR3 Beta 3)**, build `DP11.261016.004`, verified-boot green,
-bootloader locked. Connected over USB (often unplugged — check `adb get-state`). Debug-signed only (no
-release keystore). Cut releases with `gh release create` + stable-named `GPayReady.apk` asset so the
-README button (`releases/latest/download/GPayReady.apk`) always resolves.
+bootloader locked. Connected over USB (often unplugged — check `adb get-state`).
 
-## Architecture (`app/src/main/java/dev/gpayready/`)
+## Architecture (`app/src/main/java/com/gpayreadyplus/`)
 - **`GpayFix.kt`** — the core. `disableAccessibility`/`restoreAccessibility` (write
   `enabled_accessibility_services` via WRITE_SECURE_SETTINGS, saved/restored in prefs),
   `disableDevOptions`/`restoreDevOptions` (dev/USB/wireless debugging), `disableForPay`, `restoreAll`,
@@ -128,7 +129,7 @@ could tighten later).
 ## Open items / what a new agent could do
 1. **Confirm the stoplight audit end-to-end** on device: audit → turn off the 🔴 services → reboot → pay
    (keeping 🟢 on). If good, **cut v1.2** (bump versionCode/Name, build, `gh release create` with both
-   `GPayReady.apk` + versioned asset).
+   `GPayReadyPlus-v<ver>-<abi>.apk` + versioned asset).
 2. **Secondary-user test** (above) — the last isolation idea; verify accessibility isolation + whether UPI
    setup is possible there.
 3. **Docs:** optional `docs/PAYTM_VS_GPAY.md` / `docs/WHAT_CHANGED_355_to_356.md` from the findings here;
@@ -142,7 +143,7 @@ could tighten later).
   connection. For device tests, write secure settings directly (leave `adb_enabled` on) and restore after.
 - The `pm grant WRITE_SECURE_SETTINGS` is **per-install** — uninstalling/reinstalling **revokes** it and
   the app silently no-ops. Re-grant after every install; the status card says "Needs one-time adb setup"
-  when missing. Verify: `adb shell dumpsys package dev.gpayready | grep -i WRITE_SECURE_SETTINGS`.
+  when missing. Verify: `adb shell dumpsys package com.gpayreadyplus | grep -i WRITE_SECURE_SETTINGS`.
 - **No root, no Shizuku, no wireless/USB-debugging left on** — banking apps read that state.
 - **No `INTERNET` permission** in the manifest — keep it that way (it physically can't exfiltrate data).
 - Material **icons-core only** (Face/Lock/Filled.List are NOT core; use AutoMirrored.List, Star, etc.).

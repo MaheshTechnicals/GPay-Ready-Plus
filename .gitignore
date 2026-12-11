@@ -1,5 +1,6 @@
 *.iml
 .gradle/
+.kotlin/
 /local.properties
 /.idea/
 .DS_Store
@@ -10,3 +11,7 @@
 .cxx/
 *.apk
 *.keystore
+*.jks
+release-assets/
+release-notes.md
+changelog-section.md

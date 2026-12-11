@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "dev.gpayready"
+    namespace = "com.gpayreadyplus"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
-        applicationId = "dev.gpayready"
+        applicationId = "com.gpayreadyplus"
         minSdk = 28
         targetSdk = 37
         versionCode = 3
@@ -42,6 +42,33 @@ android {
         }
     }
 
+    // Release signing comes from the environment, so the same build file works on your machine
+    // (falls back to the debug key) and in the GitHub "Release" workflow (uses the repository secrets).
+    //   ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_ALIAS, ANDROID_KEY_PASSWORD
+    val releaseKeystore = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() && file(it).exists() }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
+    // One APK per CPU architecture plus a universal one, only when a release is being built
+    // (app-arm64-v8a-release.apk, app-armeabi-v7a-release.apk, app-x86-release.apk,
+    //  app-x86_64-release.apk, app-universal-release.apk). Debug builds stay a single APK.
+    splits {
+        abi {
+            isEnable = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -50,12 +77,14 @@ android {
             isProfileable = false
             isCrunchPngs = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Project ships a debug-signed APK (no release keystore); keeps it installable.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
-    lint { checkReleaseBuilds = false }
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+    }
 
     buildFeatures {
         compose = true
@@ -83,5 +112,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.material.icons.core)
-        debugImplementation(libs.compose.ui.tooling)
+    debugImplementation(libs.compose.ui.tooling)
+
+    testImplementation(libs.junit)
 }

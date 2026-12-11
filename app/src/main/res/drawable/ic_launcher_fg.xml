@@ -4,5 +4,12 @@
     <path android:fillColor="#1A73E8"
         android:pathData="M54,54m-42,0a42,42 0,1 1,84 0a42,42 0,1 1,-84 0" />
     <path android:fillColor="#FFFFFF"
-        android:pathData="M47,70 L31,54 L37,48 L47,58 L71,34 L77,40 Z" />
+        android:pathData="M44,66 L28,50 L34,44 L44,54 L66,32 L72,38 Z" />
+    <!-- "Plus" badge -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M72,72m-14,0a14,14 0,1 1,28 0a14,14 0,1 1,-28 0" />
+    <path android:fillColor="#1E8E3E"
+        android:pathData="M72,72m-11.5,0a11.5,11.5 0,1 1,23 0a11.5,11.5 0,1 1,-23 0" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M70.5,65.5h3v5h5v3h-5v5h-3v-5h-5v-3h5z" />
 </vector>

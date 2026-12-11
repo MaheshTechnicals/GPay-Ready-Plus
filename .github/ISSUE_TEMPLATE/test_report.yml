@@ -1,0 +1,28 @@
+name: Test report
+description: Tell us how it works on your phone.
+labels: [test-report]
+body:
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+    validations:
+      required: true
+  - type: dropdown
+    id: fix
+    attributes:
+      label: Did the fix turn accessibility off?
+      options: [Yes, No, Partly]
+    validations:
+      required: true
+  - type: dropdown
+    id: restore
+    attributes:
+      label: Did Auto restore bring everything back?
+      options: [Yes, No, Not tried]
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else (Google Pay version, which services were on, did you restart?)

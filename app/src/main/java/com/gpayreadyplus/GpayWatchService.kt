@@ -1,0 +1,262 @@
+package com.gpayreadyplus
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+
+/**
+ * The automation (Usage Access, NOT accessibility): a lightweight foreground service that watches the
+ * foreground app via [UsageStatsManager] and, when Google Pay comes to the front, turns accessibility
+ * OFF — then turns it back ON when you leave Google Pay. So your accessibility apps (MacroDroid,
+ * launchers) are only off while you're actually in Google Pay, and restored the moment you close it.
+ *
+ * Uses Usage Access, which does NOT need accessibility, ADB or root — just the one-time Usage Access
+ * grant in Settings. Polls ~every 1.5 s; self-stops if the automation is turned off.
+ */
+class GpayWatchService : Service() {
+
+    private var thread: HandlerThread? = null
+    private lateinit var handler: Handler
+    private var lastQuery = 0L
+    /** The last-known foreground package — STICKY: it is only updated when a new foreground event
+     *  arrives, so "no new event this tick" (sitting in an app, or idle on home) doesn't look like
+     *  "left the app". null = we haven't observed any foreground yet (no Usage Access signal). */
+    private var currentFg: String? = null
+    private var lastTargetAt = 0L
+    /** Only restore after we've actually SEEN a target app in the foreground and then left it. Without
+     *  this latch, tapping the manual fix from a non-target screen (the app, a tile) would be undone
+     *  instantly — the watcher would see "accessibility off, not in a target" and restore right away. */
+    private var armed = false
+    /** The target app we were most recently inside — decides whether leaving restores (some apps,
+     *  e.g. food-delivery / shopping apps that deep-link into Google Pay to pay, are set NOT to
+     *  restore on close, so leaving them keeps accessibility off on the way to Google Pay). */
+    private var lastTarget: String? = null
+    /** Set when we left an app that is set NOT to restore on close (it hands off to Google Pay). While
+     *  held, the "fix was left pending" fallback below must not undo that on purpose. */
+    private var held = false
+    private var retries = 0
+    /** Already told the user about this visit to a target app (one alert per open, not per tick). */
+    private var announced = false
+    /** The first pass only learns what is in front now; it must not replay old visits as new ones. */
+    private var seeded = false
+
+    private val poll = object : Runnable {
+        override fun run() {
+            // An exception here would take the whole app process down, so never let one escape.
+            runCatching { tick() }
+            // Fast while a target app is in front or a restore is pending; relaxed otherwise.
+            handler.postDelayed(this, if (busy()) FAST_MS else IDLE_MS)
+        }
+    }
+
+    /** True when the next few seconds matter: we're in a target app, about to restore, or a fix is pending. */
+    private fun busy(): Boolean {
+        val fg = currentFg
+        return armed || (fg != null && GpayFix.isTarget(this, fg)) || GpayFix.fixActiveAt(applicationContext) != 0L
+    }
+
+    /** No point polling while the screen is off — nothing can come to the foreground. Pause, and catch
+     *  up (the event query looks back) the moment the screen turns on. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            if (!::handler.isInitialized) return
+            handler.removeCallbacks(poll)
+            if (i?.action == Intent.ACTION_SCREEN_ON) handler.post(poll)
+            // SCREEN_OFF: stay paused. A pending restore still runs on the next screen-on.
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!startForegroundSafe()) {
+            // Android refused a background restart. Don't vanish silently: tell the user (tapping the
+            // card opens the app, which is allowed to start the service again).
+            Alerts.attention(applicationContext, "Auto restore stopped", "Android stopped it in the background. Tap to start it again.")
+            stopSelf(); return START_NOT_STICKY
+        }
+        running = true
+        if (thread == null) {
+            thread = HandlerThread("gpaywatch").apply { start() }
+            handler = Handler(thread!!.looper)
+            // Look back on the first poll so a restarted service still learns which app is in front
+            // (it otherwise has no idea, and would never disable or restore anything).
+            lastQuery = System.currentTimeMillis() - SEED_LOOKBACK_MS
+            seeded = false
+            lastTargetAt = System.currentTimeMillis()
+            runCatching {
+                registerReceiver(screenReceiver, IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
+                })
+            }
+            val pm = getSystemService(android.os.PowerManager::class.java)
+            if (pm == null || pm.isInteractive) handler.post(poll)
+        }
+        return START_STICKY
+    }
+
+    private fun tick() {
+        if (!GpayFix.autoEnabled(this)) { stopSelf(); return }
+        val usm = getSystemService(UsageStatsManager::class.java) ?: return
+        val now = System.currentTimeMillis()
+        val events = usm.queryEvents(lastQuery - 2000, now)
+        lastQuery = now
+        val e = UsageEvents.Event()
+        // Walk EVERY event, not just the last one: a target app opened and closed between two polls
+        // would otherwise never be noticed (no alert, no restore).
+        var sawTarget: String? = null
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            @Suppress("DEPRECATION")
+            if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                currentFg = e.packageName
+                if (seeded && GpayFix.isTarget(this, e.packageName)) sawTarget = e.packageName
+            }
+        }
+        seeded = true
+        if (sawTarget != null) {
+            lastTarget = sawTarget
+            armed = true
+            held = false
+            lastTargetAt = now
+        }
+
+        // No foreground observed yet (e.g. Usage Access not granted) → no signal, do nothing.
+        val fg = currentFg ?: return
+
+        if (GpayFix.isTarget(this, fg)) {
+            // In a target app: keep accessibility (and dev options) OFF, and ARM restore for when we
+            // leave. lastTargetAt keeps advancing while we're here, so the debounce never fires mid-use.
+            lastTargetAt = now
+            lastTarget = fg
+            armed = true
+            held = false
+            if (GpayFix.accessibilityOn(applicationContext)) GpayFix.disableForPay(applicationContext)
+            announceOpen(fg)
+            return
+        }
+
+        // Opened and closed between two polls: still tell the user it happened.
+        if (sawTarget != null && !announced) announceOpen(sawTarget)
+        announced = false
+        // A non-target app is foreground. Only restore if we were armed (i.e. we were just inside a
+        // target app) and have now stayed away long enough — so the manual fix, launched from a
+        // non-target screen, is NOT instantly undone, but closing a target app DOES restore. Skip the
+        // restore if the app we just left is set NOT to restore on close (an affiliate that heads into
+        // Google Pay) — accessibility must stay off so the payment isn't blocked.
+        // The fix can also be left pending without us having watched the target open: the watcher was
+        // killed in between, or the app never opened. A persisted marker covers that, so after a while
+        // away from every target the fix is still undone instead of leaving accessibility off forever.
+        val fixAt = GpayFix.fixActiveAt(applicationContext)
+        val stale = fixAt != 0L && !held && now - fixAt >= STALE_FIX_MS
+        if ((armed || stale) && now - lastTargetAt >= RESTORE_DELAY_MS) {
+            val app = applicationContext
+            val leaving = lastTarget ?: GpayFix.fixTarget(app)
+            armed = false
+            if (leaving == null || GpayFix.restoreOnClose(app, leaving)) {
+                // Kill the app we just left (+ Play Services) BEFORE restoring accessibility, then wait a
+                // beat so their live AccessibilityStateChange listeners are gone first. Restoring while
+                // Google Pay's process is still alive re-latches the block on the next open.
+                leaving?.let { GpayFix.killBackground(app, it) }
+                GpayFix.killBackground(app, GpayFix.GMS)
+                handler.postDelayed({
+                    val back = GpayFix.restoreAll(app)
+                    val name = leaving?.let { GpayFix.labelFor(app, it) } ?: "App"
+                    if (back > 0) Alerts.show(app, "$name closed", "Accessibility is back on", true)
+                    else Alerts.show(app, "$name closed", "Everything is back to normal", true)
+                    // restoreAll leaves the marker in place if the write failed — try again shortly.
+                    if (GpayFix.fixActiveAt(app) != 0L && ++retries <= MAX_RETRIES) {
+                        armed = true
+                        lastTargetAt = System.currentTimeMillis() + RETRY_DELAY_MS
+                    } else retries = 0
+                }, 1200)
+            } else {
+                held = true
+                val name = leaving?.let { GpayFix.labelFor(app, it) } ?: "App"
+                Alerts.show(app, "$name closed", "Accessibility stays off for the next app", true)
+            }
+        }
+    }
+
+    private fun announceOpen(pkg: String) {
+        if (announced) return
+        announced = true
+        val app = applicationContext
+        val name = GpayFix.labelFor(app, pkg)
+        if (!GpayFix.payState(app).a11yOn) Alerts.show(app, "$name is open", "Accessibility is off — safe to pay", true)
+        else Alerts.show(app, "$name is open", "Accessibility is still ON — could not switch it off", false)
+    }
+
+    /** Promote to foreground; false if the OS refuses (e.g. a background restart it won't allow). */
+    private fun startForegroundSafe(): Boolean {
+        val mgr = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            mgr.createNotificationChannel(
+                NotificationChannel(CH, "GPay auto", NotificationManager.IMPORTANCE_MIN),
+            )
+        }
+        // One notification only: the status card doubles as the foreground notification when it's on;
+        // when it's off, a minimal silent one stands in (hide it from Android's notification settings).
+        DebugStatus.invalidate()
+        val n = if (GpayFix.debugMode(this)) DebugStatus.build(this) else Notification.Builder(this, CH)
+            .setContentTitle("Auto restore is on")
+            .setContentText("Your accessibility services return when you close a selected app")
+            .setSmallIcon(R.drawable.ic_stat_sync)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .build()
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(DebugStatus.NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(DebugStatus.NID, n)
+            }
+        }.isSuccess
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        running = false
+        DebugStatus.invalidate()
+        runCatching { unregisterReceiver(screenReceiver) }
+        runCatching { if (::handler.isInitialized) handler.removeCallbacks(poll) }
+        thread?.quitSafely()
+        thread = null
+    }
+
+    companion object {
+        private const val CH = "gpay_auto"
+        @Volatile var running = false
+        private const val FAST_MS = 1000L
+        private const val IDLE_MS = 2000L
+        private const val SEED_LOOKBACK_MS = 2 * 60 * 60_000L
+        /** Wait this long after Google Pay leaves the foreground before restoring accessibility, so a
+         *  brief mid-payment background (OTP app, bank redirect) doesn't restore early and re-block. */
+        private const val RESTORE_DELAY_MS = 4000L
+        /** A pending fix whose app was never seen opening is undone after this long away from targets. */
+        private const val STALE_FIX_MS = 45_000L
+        private const val RETRY_DELAY_MS = 10_000L
+        private const val MAX_RETRIES = 5
+        fun start(ctx: Context) {
+            val i = Intent(ctx, GpayWatchService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
+            else ctx.startService(i)
+        }
+        fun stop(ctx: Context) {
+            runCatching { ctx.stopService(Intent(ctx, GpayWatchService::class.java)) }
+        }
+    }
+}
