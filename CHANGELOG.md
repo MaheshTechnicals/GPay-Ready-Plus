@@ -27,6 +27,8 @@ release needs a `## [x.y.z]` heading below.
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
 
 ### Fixed
+- **Watcher restart after app updates**: `BootReceiver` now handles `MY_PACKAGE_REPLACED` to
+  restart `GpayWatchService` without clearing the pending fix marker.
 - **Usage Access revocation**: `GpayWatchService` now clears stale foreground state, stops
   auto-disabling, and notifies once if Usage Access is turned off while running.
 - **Persisted hand-off hold**: the `held` state for apps with "Restore on close" off now survives

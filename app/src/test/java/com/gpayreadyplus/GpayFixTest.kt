@@ -478,4 +478,18 @@ class GpayFixTest {
         assertFalse(restored.notifyOnce)
         assertFalse(restored.nextWarned)
     }
+
+    @Test fun packageReplacedStartsWatcherWithoutClearingPendingFix() {
+        val boot = "android.intent.action.BOOT_COMPLETED"
+        val replaced = "android.intent.action.MY_PACKAGE_REPLACED"
+        assertTrue(BootReceiver.shouldHandleAction(boot))
+        assertTrue(BootReceiver.shouldHandleAction(replaced))
+        assertFalse(BootReceiver.shouldHandleAction("android.intent.action.SCREEN_ON"))
+
+        assertTrue(BootReceiver.shouldForgetPendingFix(boot))
+        assertFalse(BootReceiver.shouldForgetPendingFix(replaced))
+
+        assertTrue(BootReceiver.shouldStartWatcher(replaced, autoEnabled = true))
+        assertFalse(BootReceiver.shouldStartWatcher(replaced, autoEnabled = false))
+    }
 }
