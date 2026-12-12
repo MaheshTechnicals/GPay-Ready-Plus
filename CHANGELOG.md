@@ -6,9 +6,10 @@ All notable changes to **GPay Ready Plus** are listed here. The format follows
 The release workflow reads the section that matches `versionName` in `app/build.gradle.kts`, so every
 release needs a `## [x.y.z]` heading below.
 
-## [Unreleased]
+## [1.3]
 
 ### Added
+- **Themed launcher icon**: added a `<monochrome>` adaptive icon layer and scaled the foreground artwork inside the adaptive icon safe zone.
 - **Boot restore reminder**: after a reboot, if accessibility or debugging settings are still owed,
   a "Tap to restore" notification is shown without auto-restoring.
 
@@ -32,8 +33,16 @@ release needs a `## [x.y.z]` heading below.
   "Stays on", and also track **Wireless debugging** (`adb_wifi_enabled`) in the pay-ready check.
 - Exported `DispatchActivity` validates `WRITE_SECURE_SETTINGS` before launching payment apps (opening
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
+- **Share app & permissions UI**: shares the releases link unless the installed APK is universal (copying
+  off the main thread), marks Usage Access as required only when Auto restore is enabled, updates overlay
+  list wording, and says "Confirm on your launcher" when pinning shortcuts.
 
 ### Fixed
+- **Home performance, shortcuts & polish**: moved Home status queries and icon-pack loading onto
+  `Dispatchers.Default`, updated existing pinned shortcuts before re-pinning, added shortcut icons to
+  `CreateShortcutActivity`, trimmed tile emoji inputs by grapheme cluster, preserved app picker selections
+  across rotation and empty loads, stopped fast 750 ms polling for held fixes outside target apps, and
+  retained `SourceFile`/`LineNumberTable` attributes with `mapping.txt` uploaded per release.
 - **Release R8 rules**: removed the risky `kotlin.jvm.internal.Intrinsics` side-effect stripping
   and `-overloadaggressively` rules from `proguard-rules.pro`.
 - **Icon pack discovery**: declared icon-pack theme intent queries in `AndroidManifest.xml` so
