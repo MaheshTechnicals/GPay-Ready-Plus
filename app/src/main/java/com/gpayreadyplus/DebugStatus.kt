@@ -23,9 +23,18 @@ object DebugStatus {
     /** Forget what was last shown, so the next [post] always draws (the service may have replaced it). */
     fun invalidate() { lastKey = "" }
 
-    fun post(ctx: Context, ongoing: Boolean = true) {
+    internal fun formatCheckedAt(
+        timeMs: Long,
+        tz: java.util.TimeZone = java.util.TimeZone.getDefault(),
+    ): String {
+        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).apply { timeZone = tz }
+        return "Checked at ${fmt.format(java.util.Date(timeMs))}"
+    }
+
+    fun post(ctx: Context, ongoing: Boolean = GpayWatchService.running) {
         val s = GpayFix.payState(ctx)
-        // The screen polls this every couple of seconds; only touch the notification when it changed.
+        // The screen and watcher poll every couple of seconds; only touch the notification when it
+        // changed or once a minute (so "Checked at HH:mm" stays fresh when non-ongoing).
         val key = "${s.a11yOn}${s.devOn}${s.usbOn}${s.wirelessOn}$ongoing"
         val now = System.currentTimeMillis()
         if (key == lastKey && now - lastAt < 60_000) return
@@ -34,8 +43,10 @@ object DebugStatus {
         runCatching { nm.notify(NID, build(ctx, ongoing)) }
     }
 
-    /** The status card. Also used as the watcher's foreground notification, so there is only ever ONE. */
-    fun build(ctx: Context, ongoing: Boolean = true): Notification {
+    /** The status card. Also used as the watcher's foreground notification when running; when the
+     *  watcher is off, posted non-ongoing with a "Checked at HH:mm" timestamp so it never goes stale
+     *  pinned in the shade. */
+    fun build(ctx: Context, ongoing: Boolean = GpayWatchService.running): Notification {
         val s = GpayFix.payState(ctx)
         val nm = ctx.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -55,8 +66,10 @@ object DebugStatus {
         val title = if (s.ready) "Ready to pay" else "Not ready to pay yet"
         val short = if (s.ready) "Accessibility, developer options and debugging are off"
         else "Still on: " + stillOn.joinToString(", ")
+        val checkedLabel = if (!ongoing) formatCheckedAt(System.currentTimeMillis()) else null
         val inbox = Notification.InboxStyle().setBigContentTitle(title).also { st ->
             items.forEach { (name, on) -> st.addLine(if (on) "\u25CF  $name is ON" else "\u2713  $name is off") }
+            if (checkedLabel != null) st.setSummaryText(checkedLabel)
         }
         val pi = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -66,6 +79,7 @@ object DebugStatus {
             .setSmallIcon(R.drawable.ic_stat_shield)
             .setContentTitle(title)
             .setContentText(short)
+            .apply { if (checkedLabel != null) setSubText(checkedLabel) }
             .setColor(if (s.ready) 0xFF1B6B45.toInt() else 0xFF8A5100.toInt())
             .setStyle(inbox)
             .setCategory(Notification.CATEGORY_STATUS)

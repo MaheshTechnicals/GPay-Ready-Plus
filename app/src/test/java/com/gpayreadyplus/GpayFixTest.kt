@@ -326,4 +326,11 @@ class GpayFixTest {
         assertTrue(GpayFix.shouldRestoreOnAutoDisable(anythingOwed = true))
         assertFalse(GpayFix.shouldRestoreOnAutoDisable(anythingOwed = false))
     }
+
+    @Test fun statusNotificationFormatsCheckedAtTimestamp() {
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        // 1970-01-01 09:05:00 UTC -> "Checked at 09:05"
+        val ms = (9 * 60 + 5) * 60_000L
+        assertEquals("Checked at 09:05", DebugStatus.formatCheckedAt(ms, utc))
+    }
 }

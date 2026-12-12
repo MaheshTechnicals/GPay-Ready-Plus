@@ -25,6 +25,9 @@ release needs a `## [x.y.z]` heading below.
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
 
 ### Fixed
+- **Status notification freshness**: the watcher refreshes the status notification on every tick
+  (deduplicated) so manual setting changes are reflected, and when Auto restore is off the
+  notification is non-ongoing with a `"Checked at HH:mm"` timestamp.
 - **Turning Auto restore off** now restores any owed accessibility or debugging settings and reports
   the result instead of leaving them switched off silently.
 - **Queued restore synchronization**: added a monotonic `fix_generation` counter and shared lock

@@ -271,6 +271,16 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
             }
         }
     }
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP && GpayFix.debugMode(ctx) && !GpayWatchService.running) {
+                DebugStatus.invalidate()
+                try { DebugStatus.post(ctx, ongoing = false) } catch (_: Throwable) {}
+            }
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
 
     val requestNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     fun needsNotifPerm() = Build.VERSION.SDK_INT >= 33 &&
@@ -444,6 +454,9 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                                         }
                                     }
                                     DebugStatus.invalidate()
+                                    if (GpayFix.debugMode(ctx)) {
+                                        try { DebugStatus.post(ctx, ongoing = false) } catch (_: Throwable) {}
+                                    }
                                     tick++
                                 }
                             })

@@ -141,6 +141,13 @@ class GpayWatchService : Service() {
             stopSelf()
             return
         }
+        tickBody()
+        if (GpayFix.debugMode(applicationContext)) {
+            try { DebugStatus.post(applicationContext, ongoing = true) } catch (_: Throwable) {}
+        }
+    }
+
+    private fun tickBody() {
         val usm = getSystemService(UsageStatsManager::class.java) ?: return
         val now = System.currentTimeMillis()
         val events = usm.queryEvents(lastQuery - 2000, now)
