@@ -461,4 +461,21 @@ class GpayFixTest {
             lastTargetAt = 1_000L, now = 120_000L,
         ))
     }
+
+    @Test fun revokedUsageAccessNotifiesOnceAndResetsWhenRestored() {
+        val first = GpayWatchService.checkUsageAccessState(hasAccess = false, alreadyWarned = false)
+        assertTrue(first.abortTick)
+        assertTrue(first.notifyOnce)
+        assertTrue(first.nextWarned)
+
+        val second = GpayWatchService.checkUsageAccessState(hasAccess = false, alreadyWarned = first.nextWarned)
+        assertTrue(second.abortTick)
+        assertFalse(second.notifyOnce)
+        assertTrue(second.nextWarned)
+
+        val restored = GpayWatchService.checkUsageAccessState(hasAccess = true, alreadyWarned = second.nextWarned)
+        assertFalse(restored.abortTick)
+        assertFalse(restored.notifyOnce)
+        assertFalse(restored.nextWarned)
+    }
 }

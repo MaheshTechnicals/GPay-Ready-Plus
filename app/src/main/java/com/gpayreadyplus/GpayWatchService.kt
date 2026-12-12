@@ -57,6 +57,7 @@ class GpayWatchService : Service() {
     private var restoreQueued = false
     private var lastEventTimeMs = 0L
     private var lastEventPkg: String? = null
+    private var usageWarned = false
 
     private fun cancelQueuedRestore() {
         if (::handler.isInitialized) handler.removeCallbacks(restoreTask)
@@ -175,6 +176,21 @@ class GpayWatchService : Service() {
     }
 
     private fun tickBody() {
+        val ua = checkUsageAccessState(GpayFix.hasUsageAccess(this), usageWarned)
+        usageWarned = ua.nextWarned
+        if (ua.abortTick) {
+            currentFg = null
+            armed = false
+            cancelQueuedRestore()
+            if (ua.notifyOnce) {
+                Alerts.attention(
+                    applicationContext,
+                    "Usage access turned off",
+                    "Auto restore cannot see which app is open. Tap to allow it again.",
+                )
+            }
+            return
+        }
         val usm = getSystemService(UsageStatsManager::class.java) ?: return
         val now = System.currentTimeMillis()
         val events = usm.queryEvents(lastQuery - 2000, now)
@@ -328,6 +344,19 @@ class GpayWatchService : Service() {
         private const val RESTORE_QUEUE_DELAY_MS = 1200L
         private const val RETRY_DELAY_MS = 10_000L
         private const val MAX_RETRIES = 5
+
+        internal data class UsageAccessDecision(
+            val abortTick: Boolean,
+            val notifyOnce: Boolean,
+            val nextWarned: Boolean,
+        )
+
+        internal fun checkUsageAccessState(hasAccess: Boolean, alreadyWarned: Boolean): UsageAccessDecision =
+            if (!hasAccess) {
+                UsageAccessDecision(abortTick = true, notifyOnce = !alreadyWarned, nextWarned = true)
+            } else {
+                UsageAccessDecision(abortTick = false, notifyOnce = false, nextWarned = false)
+            }
 
         internal fun isNewForegroundEvent(
             eventTimeMs: Long,
