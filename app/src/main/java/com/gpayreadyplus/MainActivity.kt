@@ -1025,12 +1025,18 @@ private fun pinToHome(ctx: Context, pkg: String, bmp: Bitmap?, notify: Notifier)
         .putExtra(DispatchActivity.EXTRA_PKG, pkg)
         .putExtra(DispatchActivity.EXTRA_TOKEN, GpayFix.dispatchToken(ctx))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    val info = ShortcutInfo.Builder(ctx, "pin_$pkg")
+    val id = "pin_$pkg"
+    val info = ShortcutInfo.Builder(ctx, id)
         .setShortLabel(GpayFix.labelFor(ctx, pkg))
         .setIcon(icon).setIntent(target).build()
     runCatching {
+        val alreadyPinned = sm.pinnedShortcuts.any { it.id == id }
+        if (alreadyPinned) sm.updateShortcuts(listOf(info))
         if (sm.requestPinShortcut(info, null)) {
-            notify.show("Confirm on your launcher", NoteKind.Info)
+            notify.show(
+                if (alreadyPinned) "Shortcut updated — confirm on your launcher if asked" else "Confirm on your launcher",
+                NoteKind.Info,
+            )
         } else {
             notify.show("Couldn't add to Home screen", NoteKind.Warning)
         }
