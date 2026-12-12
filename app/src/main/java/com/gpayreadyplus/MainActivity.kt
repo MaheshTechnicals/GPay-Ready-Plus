@@ -11,7 +11,6 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -125,7 +124,10 @@ import com.gpayreadyplus.ui.pressable
 import com.gpayreadyplus.ui.rememberNotifier
 import com.gpayreadyplus.ui.status
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -230,7 +232,8 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     var homeSheetPkg by remember { mutableStateOf<String?>(null) }
     var tileSheetTarget by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var replaceTilePkg by remember { mutableStateOf<String?>(null) }
-    var pendingImagePkg by remember { mutableStateOf<String?>(null) }
+    var pendingImagePkg by rememberSaveable { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     var overlayVersion by remember { mutableIntStateOf(0) }
     val overlaySuspects by androidx.compose.runtime.produceState(emptyList<GpayFix.AppItem>(), overlayVersion) {
@@ -293,8 +296,13 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
 
     val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val pkg = pendingImagePkg
-        if (uri != null && pkg != null) pinToHome(ctx, pkg, loadBitmap(ctx, uri), notify)
         pendingImagePkg = null
+        if (uri != null && pkg != null) {
+            scope.launch {
+                val bmp = withContext(Dispatchers.Default) { loadBitmap(ctx, uri) }
+                pinToHome(ctx, pkg, bmp, notify)
+            }
+        }
     }
 
     // ---- sheets ----
@@ -947,12 +955,19 @@ private fun AppCard(
 // Actions
 // ---------------------------------------------------------------------------------------------
 
-private fun loadBitmap(ctx: Context, uri: Uri): Bitmap? = runCatching {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(ctx.contentResolver, uri))
-    } else {
-        @Suppress("DEPRECATION") MediaStore.Images.Media.getBitmap(ctx.contentResolver, uri)
-    }.copy(Bitmap.Config.ARGB_8888, false)
+private fun loadBitmap(ctx: Context, uri: Uri, targetPx: Int = 192): Bitmap? = runCatching {
+    val src = android.graphics.ImageDecoder.createSource(ctx.contentResolver, uri)
+    val decoded = android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+        val (tw, th) = TileIcons.computeIconTargetSize(info.size.width, info.size.height, targetPx)
+        decoder.setTargetSize(tw, th)
+        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+    }
+    val size = minOf(decoded.width, decoded.height)
+    val x = (decoded.width - size) / 2
+    val y = (decoded.height - size) / 2
+    val cropped = Bitmap.createBitmap(decoded, x, y, size, size)
+    if (cropped != decoded) decoded.recycle()
+    cropped.copy(Bitmap.Config.ARGB_8888, false)
 }.getOrNull()
 
 private fun addTileForApp(ctx: Context, pkg: String, slot: Int, spec: String, notify: Notifier) {

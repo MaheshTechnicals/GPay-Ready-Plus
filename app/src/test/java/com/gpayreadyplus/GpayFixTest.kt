@@ -523,4 +523,11 @@ class GpayFixTest {
         assertFalse(SlotTileService.shouldLaunchAppForTileSlot("com.removed.app", isTarget = false))
         assertTrue(SlotTileService.shouldLaunchAppForTileSlot("com.gpay.app", isTarget = true))
     }
+
+    @Test fun iconDecodeTargetSizeScalesShorterEdgeToTarget() {
+        assertEquals(192 to 192, TileIcons.computeIconTargetSize(1080, 1080, 192))
+        assertEquals(384 to 192, TileIcons.computeIconTargetSize(2000, 1000, 192))
+        assertEquals(192 to 384, TileIcons.computeIconTargetSize(1000, 2000, 192))
+        assertEquals(192 to 192, TileIcons.computeIconTargetSize(0, 100, 192))
+    }
 }

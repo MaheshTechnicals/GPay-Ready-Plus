@@ -34,6 +34,8 @@ release needs a `## [x.y.z]` heading below.
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
 
 ### Fixed
+- **Home icon picker**: preserves selected app across rotation (`rememberSaveable`), decodes off
+  the main thread via `ImageDecoder.setTargetSize`, and center-crops to 192 px.
 - **Lock-screen Quick tiles**: Quick Settings tiles now prompt to unlock (`unlockAndRun`) before
   running the fix when tapped from the lock screen.
 - **Empty or removed Quick tiles**: tapping an unassigned or removed app tile now opens GPay Ready

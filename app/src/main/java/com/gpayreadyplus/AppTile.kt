@@ -105,6 +105,15 @@ object TileIcons {
     internal fun shouldCommitTileSlot(result: Int, addedCode: Int, alreadyAddedCode: Int): Boolean =
         result == addedCode || result == alreadyAddedCode
 
+    internal fun computeIconTargetSize(srcW: Int, srcH: Int, targetPx: Int = 192): Pair<Int, Int> {
+        if (srcW <= 0 || srcH <= 0) return targetPx to targetPx
+        return if (srcW <= srcH) {
+            targetPx to maxOf(targetPx, (srcH.toLong() * targetPx / srcW).toInt())
+        } else {
+            maxOf(targetPx, (srcW.toLong() * targetPx / srcH).toInt()) to targetPx
+        }
+    }
+
     /** Draw an emoji / Unicode glyph centered on a transparent square bitmap. */
     fun emojiBitmap(glyph: String, px: Int = 108): Bitmap {
         val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
