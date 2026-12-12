@@ -74,11 +74,12 @@ class AppTile4 : SlotTileService(4)
 /** Builds QS-tile / shortcut icons: an emoji glyph drawn into a bitmap, or an app's own launcher icon. */
 object TileIcons {
 
-    /** The icon for a tile slot, honouring the user's per-slot choice:
-     *  "d:<drawable>" → a built-in monochrome glyph that QS tints white like a system tile;
-     *  "e:<emoji>"    → a custom emoji / Unicode symbol; "" → the target app's own logo. */
-    fun forSlot(ctx: Context, slot: Int): Icon {
-        val spec = GpayFix.tileIcon(ctx, slot)
+    /** The icon for a tile slot, honouring the user's per-slot choice. */
+    fun forSlot(ctx: Context, slot: Int): Icon =
+        forSpec(ctx, GpayFix.tileSlotApp(ctx, slot), GpayFix.tileIcon(ctx, slot))
+
+    /** Build an icon for a chosen [spec] and optional target [pkg] without saving to prefs first. */
+    fun forSpec(ctx: Context, pkg: String?, spec: String): Icon {
         when {
             spec.startsWith("d:") -> {
                 val id = ctx.resources.getIdentifier(spec.substring(2), "drawable", ctx.packageName)
@@ -86,10 +87,12 @@ object TileIcons {
             }
             spec.startsWith("e:") -> return Icon.createWithBitmap(emojiBitmap(spec.substring(2)))
         }
-        val pkg = GpayFix.tileSlotApp(ctx, slot)
         if (!pkg.isNullOrBlank()) appIconBitmap(ctx, pkg)?.let { return Icon.createWithBitmap(it) }
         return Icon.createWithResource(ctx, R.drawable.ic_stat_shield)
     }
+
+    internal fun shouldCommitTileSlot(result: Int, addedCode: Int, alreadyAddedCode: Int): Boolean =
+        result == addedCode || result == alreadyAddedCode
 
     /** Draw an emoji / Unicode glyph centered on a transparent square bitmap. */
     fun emojiBitmap(glyph: String, px: Int = 108): Bitmap {

@@ -158,12 +158,19 @@ object GpayFix {
     fun tileSlotApp(ctx: Context, slot: Int): String? = prefs(ctx).getString("qs_slot_$slot", null)
     fun setTileSlotApp(ctx: Context, slot: Int, pkg: String?) =
         prefs(ctx).edit().putString("qs_slot_$slot", pkg).apply()
-    /** Return the slot already assigned to [pkg], else the first free slot, else slot 0. */
-    fun assignTileSlot(ctx: Context, pkg: String): Int {
-        for (i in 0 until TILE_SLOTS) if (tileSlotApp(ctx, i) == pkg) return i
-        for (i in 0 until TILE_SLOTS) if (tileSlotApp(ctx, i).isNullOrBlank()) { setTileSlotApp(ctx, i, pkg); return i }
-        setTileSlotApp(ctx, 0, pkg); return 0
+    /** Return the slot already assigned to [pkg], else the first free slot, else null if all 5 are used. */
+    internal fun findFreeOrExistingTileSlot(slots: List<String?>, pkg: String): Int? {
+        val existing = slots.indexOfFirst { it == pkg }
+        if (existing >= 0) return existing
+        val free = slots.indexOfFirst { it.isNullOrBlank() }
+        return if (free >= 0) free else null
     }
+
+    fun freeOrExistingTileSlot(ctx: Context, pkg: String): Int? =
+        findFreeOrExistingTileSlot((0 until TILE_SLOTS).map { tileSlotApp(ctx, it) }, pkg)
+
+    fun tileSlotEntries(ctx: Context): List<Pair<Int, String?>> =
+        (0 until TILE_SLOTS).map { it to tileSlotApp(ctx, it) }
 
     /** Per-tile icon spec: "" = the target app's own logo; "d:<drawable>" = a built-in white glyph that
      *  tints like the system Quick Settings icons; "e:<emoji>" = a custom emoji / Unicode symbol. */

@@ -228,7 +228,8 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = showSettings) { showSettings = false }
     var homeSheetPkg by remember { mutableStateOf<String?>(null) }
-    var tileSheetPkg by remember { mutableStateOf<String?>(null) }
+    var tileSheetTarget by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var replaceTilePkg by remember { mutableStateOf<String?>(null) }
     var pendingImagePkg by remember { mutableStateOf<String?>(null) }
 
     var overlayVersion by remember { mutableIntStateOf(0) }
@@ -313,8 +314,16 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
             onDismiss = { homeSheetPkg = null },
         )
     }
-    tileSheetPkg?.let { pkg ->
-        TileIconSheet(pkg, onConfirm = { spec -> addTileForApp(ctx, pkg, spec, notify) }, onDismiss = { tileSheetPkg = null })
+    replaceTilePkg?.let { pkg ->
+        TileReplaceSheet(
+            pkg = pkg,
+            slots = GpayFix.tileSlotEntries(ctx),
+            onPickSlot = { slot -> replaceTilePkg = null; tileSheetTarget = pkg to slot },
+            onDismiss = { replaceTilePkg = null },
+        )
+    }
+    tileSheetTarget?.let { (pkg, slot) ->
+        TileIconSheet(pkg, onConfirm = { spec -> addTileForApp(ctx, pkg, slot, spec, notify) }, onDismiss = { tileSheetTarget = null })
     }
     if (showOverlay) OverlaySheet(overlaySuspects, onDismiss = { showOverlay = false; overlayVersion++ })
     if (showAudit) A11yAuditSheet(granted, onChanged = { tick++ }, onDismiss = { showAudit = false })
@@ -370,7 +379,11 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                                         tick++
                                     },
                                     onAddHome = { homeSheetPkg = pkg },
-                                    onAddTile = { tileSheetPkg = pkg },
+                                    onAddTile = {
+                                        val slot = GpayFix.freeOrExistingTileSlot(ctx, pkg)
+                                        if (slot != null) tileSheetTarget = pkg to slot
+                                        else replaceTilePkg = pkg
+                                    },
                                     onToggleRestore = { on ->
                                         GpayFix.setRestoreOnClose(ctx, pkg, on)
                                         // "Restore on close" only does anything while Auto is running — so
@@ -942,24 +955,30 @@ private fun loadBitmap(ctx: Context, uri: Uri): Bitmap? = runCatching {
     }.copy(Bitmap.Config.ARGB_8888, false)
 }.getOrNull()
 
-private fun addTileForApp(ctx: Context, pkg: String, spec: String, notify: Notifier) {
+private fun addTileForApp(ctx: Context, pkg: String, slot: Int, spec: String, notify: Notifier) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         notify.show("Add the tile from the Quick Settings edit screen", NoteKind.Info); return
     }
-    val slot = GpayFix.assignTileSlot(ctx, pkg)
-    GpayFix.setTileIcon(ctx, slot, spec)
     val label = GpayFix.labelFor(ctx, pkg)
+    val comp = SlotTileService.componentFor(ctx, slot)
+    val icon = TileIcons.forSpec(ctx, pkg, spec)
     runCatching {
         ctx.getSystemService(android.app.StatusBarManager::class.java)?.requestAddTileService(
-            SlotTileService.componentFor(ctx, slot), label, TileIcons.forSlot(ctx, slot),
+            comp, label, icon,
             ContextCompat.getMainExecutor(ctx),
         ) { result ->
-            when (result) {
-                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
-                    notify.show("Tile added to Quick Settings", NoteKind.Success)
-                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-                    notify.show("Tile updated", NoteKind.Success)
-                else -> notify.show("Tile not added. You can add it from the Quick Settings edit screen.", NoteKind.Info)
+            val added = android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED
+            val already = android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+            if (TileIcons.shouldCommitTileSlot(result, added, already)) {
+                GpayFix.setTileSlotApp(ctx, slot, pkg)
+                GpayFix.setTileIcon(ctx, slot, spec)
+                try { android.service.quicksettings.TileService.requestListeningState(ctx, comp) } catch (_: Throwable) {}
+                notify.show(
+                    if (result == added) "Tile added to Quick Settings" else "Tile updated",
+                    NoteKind.Success,
+                )
+            } else {
+                notify.show("Tile not added. You can add it from the Quick Settings edit screen.", NoteKind.Info)
             }
         }
     }.onFailure { notify.show("Add the tile from the Quick Settings edit screen", NoteKind.Info) }

@@ -506,4 +506,14 @@ class GpayFixTest {
         assertFalse(Alerts.shouldPostAttentionNotification(notificationsAllowed = true, channelEnabled = false))
         assertFalse(Alerts.shouldPostAttentionNotification(notificationsAllowed = false, channelEnabled = true))
     }
+
+    @Test fun tileSlotChoiceReturnsNullWhenFullAndCommitsOnlyOnAddedOrAlreadyAdded() {
+        assertEquals(2, GpayFix.findFreeOrExistingTileSlot(listOf("a", "b", null, "d", "e"), "z"))
+        assertEquals(1, GpayFix.findFreeOrExistingTileSlot(listOf("a", "b", "c", "d", "e"), "b"))
+        assertEquals(null, GpayFix.findFreeOrExistingTileSlot(listOf("a", "b", "c", "d", "e"), "z"))
+
+        assertTrue(TileIcons.shouldCommitTileSlot(result = 2, addedCode = 2, alreadyAddedCode = 1))
+        assertTrue(TileIcons.shouldCommitTileSlot(result = 1, addedCode = 2, alreadyAddedCode = 1))
+        assertFalse(TileIcons.shouldCommitTileSlot(result = 0, addedCode = 2, alreadyAddedCode = 1))
+    }
 }

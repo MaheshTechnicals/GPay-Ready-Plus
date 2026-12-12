@@ -390,6 +390,41 @@ fun TileIconSheet(pkg: String, onConfirm: (String) -> Unit, onDismiss: () -> Uni
     }
 }
 
+@Composable
+fun TileReplaceSheet(
+    pkg: String,
+    slots: List<Pair<Int, String?>>,
+    onPickSlot: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val label = remember(pkg) { GpayFix.labelFor(ctx, pkg) }
+    AppSheet(
+        onDismiss,
+        "All 5 tiles are used",
+        "Choose which existing tile to replace with “$label”.",
+    ) { close ->
+        Panel(Modifier.padding(horizontal = Space.gutter).padding(bottom = Space.xl)) {
+            Column {
+                slots.forEachIndexed { idx, (slot, existingPkg) ->
+                    if (idx > 0) RowDivider()
+                    val existingLabel = existingPkg?.let { GpayFix.labelFor(ctx, it) } ?: "Tile ${slot + 1}"
+                    ListRow(
+                        existingLabel,
+                        subtitle = "Tile ${slot + 1}${if (existingPkg != null) " · $existingPkg" else ""}",
+                        leading = {
+                            if (existingPkg != null) AppAvatar(existingPkg, 40.dp)
+                            else GlyphTile(Icons.Filled.Settings)
+                        },
+                        trailing = { Pill("Replace", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer) },
+                        onClick = { onPickSlot(slot); close() },
+                    )
+                }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Overlay apps
 // ---------------------------------------------------------------------------------------------

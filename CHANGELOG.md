@@ -13,6 +13,9 @@ release needs a `## [x.y.z]` heading below.
   a "Tap to restore" notification is shown without auto-restoring.
 
 ### Changed
+- **Quick tile slot picker**: when all 5 Quick Settings tile slots are used, asks which slot to
+  replace instead of overwriting slot 0, and saves the slot only after the system confirms the tile
+  was added or updated.
 - **Restore delay setting** in Settings → Automation (default 15 s; choices 5–60 s) so brief OTP
   or bank app switches don't restore mid-payment, while scaling the stale-fix timeout accordingly.
 - **Allow external automation** setting added in Settings (off by default): `RunReceiver` broadcasts and
