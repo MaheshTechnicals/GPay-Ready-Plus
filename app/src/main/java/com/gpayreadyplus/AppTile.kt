@@ -38,25 +38,28 @@ abstract class SlotTileService(private val slot: Int) : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val pkg = GpayFix.tileSlotApp(this, slot)
-        val i = if (shouldLaunchAppForTileSlot(pkg, GpayFix.isTarget(this, pkg))) {
-            Intent(this, DispatchActivity::class.java)
-                .putExtra(DispatchActivity.EXTRA_TOKEN, GpayFix.dispatchToken(this))
-                .putExtra(DispatchActivity.EXTRA_PKG, pkg)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        } else {
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launch = Runnable {
+            val pkg = GpayFix.tileSlotApp(this, slot)
+            val i = if (shouldLaunchAppForTileSlot(pkg, GpayFix.isTarget(this, pkg))) {
+                Intent(this, DispatchActivity::class.java)
+                    .putExtra(DispatchActivity.EXTRA_TOKEN, GpayFix.dispatchToken(this))
+                    .putExtra(DispatchActivity.EXTRA_PKG, pkg)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            } else {
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (Build.VERSION.SDK_INT >= 34) {
+                val pi = PendingIntent.getActivity(
+                    this, 100 + slot, i,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                startActivityAndCollapse(pi)
+            } else {
+                @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
+                startActivityAndCollapse(i)
+            }
         }
-        if (Build.VERSION.SDK_INT >= 34) {
-            val pi = PendingIntent.getActivity(
-                this, 100 + slot, i,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            startActivityAndCollapse(pi)
-        } else {
-            @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
-            startActivityAndCollapse(i)
-        }
+        if (isLocked) unlockAndRun(launch) else launch.run()
     }
 
     companion object {
