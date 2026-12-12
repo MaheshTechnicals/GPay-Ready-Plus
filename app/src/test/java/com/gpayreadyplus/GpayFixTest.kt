@@ -500,4 +500,10 @@ class GpayFixTest {
         assertFalse(BootReceiver.shouldNotifyOwedAtBoot(boot, anythingOwed = false))
         assertFalse(BootReceiver.shouldNotifyOwedAtBoot(replaced, anythingOwed = true))
     }
+
+    @Test fun attentionFallsBackToToastWhenChannelBlocked() {
+        assertTrue(Alerts.shouldPostAttentionNotification(notificationsAllowed = true, channelEnabled = true))
+        assertFalse(Alerts.shouldPostAttentionNotification(notificationsAllowed = true, channelEnabled = false))
+        assertFalse(Alerts.shouldPostAttentionNotification(notificationsAllowed = false, channelEnabled = true))
+    }
 }

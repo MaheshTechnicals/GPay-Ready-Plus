@@ -31,6 +31,8 @@ release needs a `## [x.y.z]` heading below.
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
 
 ### Fixed
+- **Attention alerts**: moved attention alerts onto a dedicated `attention` notification channel
+  and fall back to a toast if the channel is blocked.
 - **Watcher restart after app updates**: `BootReceiver` now handles `MY_PACKAGE_REPLACED` to
   restart `GpayWatchService` without clearing the pending fix marker.
 - **Usage Access revocation**: `GpayWatchService` now clears stale foreground state, stops
