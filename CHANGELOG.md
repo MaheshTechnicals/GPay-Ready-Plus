@@ -25,6 +25,9 @@ release needs a `## [x.y.z]` heading below.
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
 
 ### Fixed
+- **Accessibility check switches**: treats the secure setting as the source of truth when granted,
+  checks toggle write results, returns actual disabled counts, refreshes on resume, and removes
+  disabled services from `saved_a11y` (clearing `a11y_owed` and the fix marker when empty).
 - **Status notification freshness**: the watcher refreshes the status notification on every tick
   (deduplicated) so manual setting changes are reflected, and when Auto restore is off the
   notification is non-ongoing with a `"Checked at HH:mm"` timestamp.

@@ -426,6 +426,14 @@ object GpayFix {
 
     internal fun shouldRestoreOnAutoDisable(anythingOwed: Boolean): Boolean = anythingOwed
 
+    internal fun removeServiceFromSaved(savedRaw: String, component: String): Pair<String, Boolean> {
+        val target = canonicalComponent(component)
+        val remaining = savedRaw.split(":")
+            .filter { it.isNotBlank() && canonicalComponent(it) != target }
+        val nextSaved = remaining.joinToString(":")
+        return nextSaved to nextSaved.isNotBlank()
+    }
+
     internal fun shouldAbortQueuedRestore(
         capturedGen: Long,
         currentGen: Long,
@@ -510,6 +518,24 @@ object GpayFix {
     fun savedCount(ctx: Context): Int = synchronized(stateLock) {
         if (!isA11yOwedLocked(ctx)) return@synchronized 0
         prefs(ctx).getString(KEY_SAVED, "").orEmpty().split(":").count { it.isNotBlank() }
+    }
+
+    internal fun removeFromSavedIfOwed(ctx: Context, component: String) = synchronized(stateLock) {
+        ensureMigratedLocked(ctx)
+        val p = prefs(ctx)
+        if (!p.getBoolean(KEY_A11Y_OWED, false)) return@synchronized
+        val (nextSaved, nextOwed) = removeServiceFromSaved(p.getString(KEY_SAVED, "").orEmpty(), component)
+        p.edit().apply {
+            if (nextOwed) {
+                putString(KEY_SAVED, nextSaved)
+                putBoolean(KEY_A11Y_OWED, true)
+            } else {
+                remove(KEY_SAVED)
+                putBoolean(KEY_A11Y_OWED, false)
+            }
+            commit()
+        }
+        clearFixIfSettledLocked(ctx)
     }
 
     /** Restore accessibility services only if the app owes a restore (`a11y_owed == true`), merging

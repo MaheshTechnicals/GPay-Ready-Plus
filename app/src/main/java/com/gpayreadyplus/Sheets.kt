@@ -46,14 +46,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -453,10 +458,22 @@ fun A11yAuditSheet(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Uni
     val ctx = LocalContext.current
     val notify = LocalNotifier.current
     val s = MaterialTheme.status
-    var version by remember { mutableStateOf(0) }
+    var version by remember { mutableIntStateOf(0) }
     val svcs = remember(version) { A11yAudit.services(ctx) }
-    var keepVersion by remember { mutableStateOf(0) }
+    var keepVersion by remember { mutableIntStateOf(0) }
     val keep = remember(keepVersion) { GpayFix.keepSet(ctx) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) {
+                version++
+                keepVersion++
+                onChanged()
+            }
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
     val controlOn = svcs.count { it.enabled && it.tier == A11yAudit.Tier.CONTROL && GpayFix.canonicalComponent(it.component) !in keep }
     val keptControlOn = svcs.count { it.enabled && it.tier == A11yAudit.Tier.CONTROL && GpayFix.canonicalComponent(it.component) in keep }
 
@@ -575,7 +592,9 @@ fun A11yAuditSheet(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Uni
                                 trailing = {
                                     if (granted) {
                                         AppSwitch(sv.enabled, { on ->
-                                            A11yAudit.setEnabled(ctx, sv.component, on); version++; onChanged()
+                                            val ok = A11yAudit.setEnabled(ctx, sv.component, on)
+                                            version++; onChanged()
+                                            if (!ok) notify.show("Couldn't change ${sv.label} — check adb permission", NoteKind.Warning)
                                         })
                                     } else if (sv.enabled) {
                                         Pill("On", MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
@@ -598,8 +617,13 @@ fun A11yAuditSheet(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Uni
                 PrimaryButton(
                     "Turn off $controlOn blocking service${if (controlOn > 1) "s" else ""}",
                     {
-                        A11yAudit.disableControlling(ctx); version++; onChanged()
-                        notify.show("Turned off $controlOn service${if (controlOn > 1) "s" else ""}. Restart the phone to clear the block.", NoteKind.Success)
+                        val n = A11yAudit.disableControlling(ctx)
+                        version++; onChanged()
+                        if (n > 0) {
+                            notify.show("Turned off $n service${if (n > 1) "s" else ""}. Restart the phone to clear the block.", NoteKind.Success)
+                        } else {
+                            notify.show("Couldn't turn off blocking services — check adb permission", NoteKind.Warning)
+                        }
                     },
                     container = s.bad, content = s.onBad,
                 )

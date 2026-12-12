@@ -57,15 +57,21 @@ object A11yAudit {
         Settings.Secure.getString(ctx.contentResolver, KEY).orEmpty()
             .split(":").filter { it.isNotBlank() }
 
-    /** Canonical lowercase keys for all enabled services (both Secure setting and live AccessibilityManager). */
+    internal fun shouldReadLiveManager(writeGranted: Boolean): Boolean = !writeGranted
+
+    /** Canonical lowercase keys for enabled services. When WRITE_SECURE_SETTINGS is granted, the
+     *  secure setting is treated as the source of truth so UI switches do not bounce back while
+     *  AccessibilityManager catches up asynchronously. */
     private fun enabledKeys(ctx: Context, am: AccessibilityManager): Set<String> {
         val keys = enabledSet(ctx).mapTo(mutableSetOf()) { GpayFix.canonicalComponent(it) }
-        try {
-            am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).forEach { info ->
-                val si = info.resolveInfo?.serviceInfo ?: return@forEach
-                keys.add(GpayFix.canonicalComponent(ComponentName(si.packageName, si.name).flattenToString()))
-            }
-        } catch (_: Throwable) {}
+        if (shouldReadLiveManager(GpayFix.isWriteGranted(ctx))) {
+            try {
+                am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).forEach { info ->
+                    val si = info.resolveInfo?.serviceInfo ?: return@forEach
+                    keys.add(GpayFix.canonicalComponent(ComponentName(si.packageName, si.name).flattenToString()))
+                }
+            } catch (_: Throwable) {}
+        }
         return keys
     }
 
@@ -92,18 +98,22 @@ object A11yAudit {
             if (!on) set.removeAll { GpayFix.canonicalComponent(it) == target }
             val okStr = Settings.Secure.putString(ctx.contentResolver, KEY, set.joinToString(":"))
             val okInt = Settings.Secure.putInt(ctx.contentResolver, ENABLED, if (set.isEmpty()) 0 else 1)
-            okStr && okInt
+            if (okStr && okInt) {
+                if (!on) GpayFix.removeFromSavedIfOwed(ctx, component)
+                true
+            } else false
         }.getOrDefault(false)
     }
 
-    /** Turn OFF every currently-enabled CONTROL-tier service; returns how many were turned off. */
+    /** Turn OFF every currently-enabled CONTROL-tier service; returns how many were actually disabled. */
     fun disableControlling(ctx: Context): Int = synchronized(GpayFix.stateLock) {
         val keep = GpayFix.keepSet(ctx)
         val control = services(ctx).filter {
             it.enabled && it.tier == Tier.CONTROL && GpayFix.canonicalComponent(it.component) !in keep
         }
-        control.forEach { setEnabled(ctx, it.component, false) }
-        control.size
+        var disabled = 0
+        control.forEach { if (setEnabled(ctx, it.component, false)) disabled++ }
+        disabled
     }
 
     /** Cheap count for the home screen (polled every couple of seconds): no label loading. */

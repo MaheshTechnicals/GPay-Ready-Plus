@@ -333,4 +333,21 @@ class GpayFixTest {
         val ms = (9 * 60 + 5) * 60_000L
         assertEquals("Checked at 09:05", DebugStatus.formatCheckedAt(ms, utc))
     }
+
+    @Test fun removingServiceFromSavedPrunesAndClearsOwedWhenEmpty() {
+        // Removing one of two owed services keeps remaining and keeps a11y_owed = true.
+        val partial = GpayFix.removeServiceFromSaved("com.a/.Svc1:com.b/com.b.Svc2", "com.a/com.a.Svc1")
+        assertEquals("com.b/com.b.Svc2", partial.first)
+        assertTrue(partial.second)
+
+        // Removing the last owed service leaves saved empty and clears a11y_owed = false.
+        val empty = GpayFix.removeServiceFromSaved("com.b/.Svc2", "com.b/com.b.Svc2")
+        assertEquals("", empty.first)
+        assertFalse(empty.second)
+    }
+
+    @Test fun auditUsesSecureSettingAsSourceOfTruthWhenGranted() {
+        assertFalse(A11yAudit.shouldReadLiveManager(writeGranted = true))
+        assertTrue(A11yAudit.shouldReadLiveManager(writeGranted = false))
+    }
 }
