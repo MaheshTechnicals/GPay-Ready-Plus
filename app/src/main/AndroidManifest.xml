@@ -20,6 +20,12 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Discover installed launcher icon packs on Android 11+. -->
+        <intent><action android:name="org.adw.launcher.THEMES" /></intent>
+        <intent><action android:name="com.gau.go.launcherex.theme" /></intent>
+        <intent><action android:name="com.novalauncher.THEME" /></intent>
+        <intent><action android:name="com.anddoes.launcher.THEME" /></intent>
+        <intent><action android:name="app.lawnchair.icons.THEMED_ICON" /></intent>
         <package android:name="com.google.android.apps.nbu.paisa.user" />
         <package android:name="com.google.android.gms" />
     </queries>

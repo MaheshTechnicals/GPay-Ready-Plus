@@ -34,6 +34,8 @@ release needs a `## [x.y.z]` heading below.
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
 
 ### Fixed
+- **Icon pack discovery**: declared icon-pack theme intent queries in `AndroidManifest.xml` so
+  installed icon packs remain visible on Android 11+.
 - **Home icon picker**: preserves selected app across rotation (`rememberSaveable`), decodes off
   the main thread via `ImageDecoder.setTargetSize`, and center-crops to 192 px.
 - **Lock-screen Quick tiles**: Quick Settings tiles now prompt to unlock (`unlockAndRun`) before
