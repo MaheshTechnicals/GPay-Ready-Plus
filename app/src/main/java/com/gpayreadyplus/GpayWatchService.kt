@@ -226,7 +226,8 @@ class GpayWatchService : Service() {
         if (sawTarget != null && !announced) announceOpen(sawTarget)
         announced = false
         val fixAt = GpayFix.fixActiveAt(applicationContext)
-        if (shouldQueueRestore(armed, fixAt, held, restoreQueued, gaveUp, lastTargetAt, now)) {
+        val restoreDelayMs = GpayFix.restoreDelaySec(this) * 1000L
+        if (shouldQueueRestore(armed, fixAt, held, restoreQueued, gaveUp, lastTargetAt, now, restoreDelayMs)) {
             val app = applicationContext
             val leaving = lastTarget ?: GpayFix.fixTarget(app)
             armed = false
@@ -311,7 +312,7 @@ class GpayWatchService : Service() {
         private const val SEED_LOOKBACK_MS = 2 * 60 * 60_000L
         /** Wait this long after Google Pay leaves the foreground before restoring accessibility, so a
          *  brief mid-payment background (OTP app, bank redirect) doesn't restore early and re-block. */
-        private const val RESTORE_DELAY_MS = 4000L
+        private const val RESTORE_DELAY_MS = GpayFix.DEFAULT_RESTORE_DELAY_SEC * 1000L
         /** A pending fix whose app was never seen opening is undone after this long away from targets. */
         private const val STALE_FIX_MS = 45_000L
         private const val RESTORE_QUEUE_DELAY_MS = 1200L
@@ -364,11 +365,13 @@ class GpayWatchService : Service() {
             gaveUp: Boolean,
             lastTargetAt: Long,
             now: Long,
+            restoreDelayMs: Long = RESTORE_DELAY_MS,
         ): Boolean {
             if (gaveUp || restoreQueued) return false
             val sinceActive = maxOf(lastTargetAt, if (fixAt != 0L) fixAt else 0L)
-            if (now - sinceActive < RESTORE_DELAY_MS) return false
-            val stale = fixAt != 0L && !held && now - fixAt >= STALE_FIX_MS
+            if (now - sinceActive < restoreDelayMs) return false
+            val staleFixMs = GpayFix.effectiveStaleFixMs(restoreDelayMs, STALE_FIX_MS)
+            val stale = fixAt != 0L && !held && now - fixAt >= staleFixMs
             return armed || stale
         }
         fun start(ctx: Context) {

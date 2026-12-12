@@ -9,6 +9,8 @@ release needs a `## [x.y.z]` heading below.
 ## [Unreleased]
 
 ### Changed
+- **Restore delay setting** in Settings → Automation (default 15 s; choices 5–60 s) so brief OTP
+  or bank app switches don't restore mid-payment, while scaling the stale-fix timeout accordingly.
 - **Allow external automation** setting added in Settings (off by default): `RunReceiver` broadcasts and
   external/legacy shortcuts without an app-issued token are now ignored unless enabled, blocked
   shortcuts open the app with an explanation, and external `CREATE_SHORTCUT` requests ask for user

@@ -428,6 +428,9 @@ object GpayFix {
 
     internal fun shouldRestoreOnAutoDisable(anythingOwed: Boolean): Boolean = anythingOwed
 
+    internal fun effectiveStaleFixMs(restoreDelayMs: Long, minStaleMs: Long = 45_000L): Long =
+        maxOf(minStaleMs, restoreDelayMs + 30_000L)
+
     internal fun removeServiceFromSaved(savedRaw: String, component: String): Pair<String, Boolean> {
         val target = canonicalComponent(component)
         val remaining = savedRaw.split(":")
@@ -779,8 +782,14 @@ object GpayFix {
         isDispatchAuthorized(tokenExtra, dispatchToken(ctx), externalAutomation(ctx))
 
     // --- the Usage-Access automation flag ---
+    const val DEFAULT_RESTORE_DELAY_SEC = 15
+    val RESTORE_DELAY_OPTIONS = listOf(5, 15, 30, 60)
     fun autoEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_AUTO, false)
     fun setAutoEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_AUTO, on).apply()
+    fun restoreDelaySec(ctx: Context): Int =
+        prefs(ctx).getInt("restore_delay_sec", DEFAULT_RESTORE_DELAY_SEC).coerceIn(4, 60)
+    fun setRestoreDelaySec(ctx: Context, sec: Int) =
+        prefs(ctx).edit().putInt("restore_delay_sec", sec.coerceIn(4, 60)).apply()
 
     // --- debug / "pay-ready" status notification flag (on by default) ---
     fun debugMode(ctx: Context): Boolean = prefs(ctx).getBoolean("debug_mode", true)

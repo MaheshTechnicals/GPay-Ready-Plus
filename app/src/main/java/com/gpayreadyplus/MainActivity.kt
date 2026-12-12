@@ -216,6 +216,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     var debugOn by remember { mutableStateOf(GpayFix.debugMode(ctx)) }
     var alertsOn by remember { mutableStateOf(GpayFix.alertsOn(ctx)) }
     var externalOn by remember { mutableStateOf(GpayFix.externalAutomation(ctx)) }
+    var delaySec by remember { mutableIntStateOf(GpayFix.restoreDelaySec(ctx)) }
 
     var showPicker by remember { mutableStateOf(false) }
     var showOverlay by remember { mutableStateOf(false) }
@@ -462,6 +463,32 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                             })
                         },
                     )
+                    RowDivider()
+                    var showDelayMenu by remember { mutableStateOf(false) }
+                    Box {
+                        ListRow(
+                            "Restore delay",
+                            subtitle = "Wait $delaySec s after leaving an app before restoring",
+                            leading = { GlyphTile(Icons.Filled.Refresh) },
+                            trailing = {
+                                Pill("$delaySec s", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+                                Spacer(Modifier.width(Space.xs)); Chevron()
+                            },
+                            onClick = { showDelayMenu = true },
+                        )
+                        DropdownMenu(showDelayMenu, { showDelayMenu = false }, shape = MaterialTheme.shapes.large) {
+                            GpayFix.RESTORE_DELAY_OPTIONS.forEach { sec ->
+                                DropdownMenuItem(
+                                    text = { Text(if (sec == GpayFix.DEFAULT_RESTORE_DELAY_SEC) "$sec seconds (default)" else "$sec seconds") },
+                                    onClick = {
+                                        GpayFix.setRestoreDelaySec(ctx, sec)
+                                        delaySec = sec
+                                        showDelayMenu = false
+                                    },
+                                )
+                            }
+                        }
+                    }
                     RowDivider()
                     ListRow(
                         "Status notification",

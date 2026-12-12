@@ -423,4 +423,31 @@ class GpayFixTest {
         assertTrue(GpayWatchService.isNewForegroundEvent(1000L, "com.other", 1000L, "com.gpay"))
         assertTrue(GpayWatchService.isNewForegroundEvent(1001L, "com.gpay", 1000L, "com.gpay"))
     }
+
+    @Test fun restoreDelayDefaultsTo15sAndStaleAlwaysExceedsDelay() {
+        assertEquals(15, GpayFix.DEFAULT_RESTORE_DELAY_SEC)
+        assertTrue(GpayFix.effectiveStaleFixMs(15_000L) > 15_000L)
+        assertTrue(GpayFix.effectiveStaleFixMs(60_000L) > 60_000L)
+        assertEquals(90_000L, GpayFix.effectiveStaleFixMs(60_000L))
+
+        // Armed at t=0: not ready at 10s (under 15s default), ready at 15s.
+        assertFalse(GpayWatchService.shouldQueueRestore(
+            armed = true, fixAt = 0L, held = false, restoreQueued = false, gaveUp = false,
+            lastTargetAt = 0L, now = 10_000L,
+        ))
+        assertTrue(GpayWatchService.shouldQueueRestore(
+            armed = true, fixAt = 0L, held = false, restoreQueued = false, gaveUp = false,
+            lastTargetAt = 0L, now = 15_000L,
+        ))
+
+        // 60s delay: stale does not fire at 60s, fires at 90s when un-held and not queued/gaveUp.
+        assertFalse(GpayWatchService.shouldQueueRestore(
+            armed = false, fixAt = 1_000L, held = false, restoreQueued = false, gaveUp = false,
+            lastTargetAt = 1_000L, now = 61_000L, restoreDelayMs = 60_000L,
+        ))
+        assertTrue(GpayWatchService.shouldQueueRestore(
+            armed = false, fixAt = 1_000L, held = false, restoreQueued = false, gaveUp = false,
+            lastTargetAt = 1_000L, now = 91_000L, restoreDelayMs = 60_000L,
+        ))
+    }
 }
