@@ -139,7 +139,7 @@ jobs:
           set -euo pipefail
           ./gradlew clean --no-daemon
           ./gradlew :app:testDebugUnitTest --no-daemon
-          ./gradlew :app:lintVitalRelease --no-daemon
+          ./gradlew :app:lintRelease --no-daemon
           ./gradlew :app:assembleRelease --no-daemon
 
       - name: Collect, rename and verify signed APKs
