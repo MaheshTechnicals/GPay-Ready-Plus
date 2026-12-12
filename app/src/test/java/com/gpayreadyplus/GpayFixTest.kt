@@ -572,4 +572,23 @@ class GpayFixTest {
         assertTrue(GpayWatchService.shouldPollFast(armed = false, restoreQueued = false, inTargetApp = true, gaveUp = false))
         assertFalse(GpayWatchService.shouldPollFast(armed = true, restoreQueued = true, inTargetApp = true, gaveUp = true))
     }
+
+    @Test fun missingPermissionsCountsOnlyMissingRequiredItems() {
+        assertFalse(Perms.usageAccessRequired(autoEnabled = false))
+        assertTrue(Perms.usageAccessRequired(autoEnabled = true))
+
+        val itemsWithAutoOff = listOf(
+            true to true, // Secure settings
+            false to Perms.usageAccessRequired(autoEnabled = false), // Usage access (optional when Auto off)
+            false to false, // Battery
+        )
+        assertEquals(0, Perms.countMissingRequired(itemsWithAutoOff))
+
+        val itemsWithAutoOn = listOf(
+            true to true, // Secure settings
+            false to Perms.usageAccessRequired(autoEnabled = true), // Usage access (required when Auto on)
+            false to false, // Battery
+        )
+        assertEquals(1, Perms.countMissingRequired(itemsWithAutoOn))
+    }
 }

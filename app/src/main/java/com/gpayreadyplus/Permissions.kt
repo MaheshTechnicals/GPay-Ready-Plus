@@ -69,7 +69,7 @@ object Perms {
         Item(Id.SECURE, "Secure settings", "Switches accessibility off and on. Granted once over adb.",
             Icons.Filled.Build, GpayFix.isWriteGranted(ctx), true),
         Item(Id.USAGE, "Usage access", "Lets Auto restore see which app is open.",
-            Icons.Filled.Search, GpayFix.hasUsageAccess(ctx), true),
+            Icons.Filled.Search, GpayFix.hasUsageAccess(ctx), usageAccessRequired(GpayFix.autoEnabled(ctx))),
         Item(Id.NOTIF, "Notifications", "Open and close alerts, and the status card.",
             Icons.Filled.Notifications, notifOk(ctx), true),
         Item(Id.BATTERY, "Unrestricted battery", "Keeps Android from closing the watcher in the background.",
@@ -78,7 +78,12 @@ object Perms {
             Icons.Filled.Home, null, false),
     )
 
-    fun missing(ctx: Context): Int = items(ctx).count { it.granted == false }
+    internal fun usageAccessRequired(autoEnabled: Boolean): Boolean = autoEnabled
+
+    internal fun countMissingRequired(items: List<Pair<Boolean?, Boolean>>): Int =
+        items.count { (granted, required) -> required && granted == false }
+
+    fun missing(ctx: Context): Int = countMissingRequired(items(ctx).map { it.granted to it.required })
 
     fun appDetails(ctx: Context): Intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
