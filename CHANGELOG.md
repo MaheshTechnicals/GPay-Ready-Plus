@@ -25,6 +25,8 @@ release needs a `## [x.y.z]` heading below.
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
 
 ### Fixed
+- **Turning Auto restore off** now restores any owed accessibility or debugging settings and reports
+  the result instead of leaving them switched off silently.
 - **Queued restore synchronization**: added a monotonic `fix_generation` counter and shared lock
   around owed-state, disable, restore, and audit operations so a queued restore cannot fire after a
   new fix is triggered.

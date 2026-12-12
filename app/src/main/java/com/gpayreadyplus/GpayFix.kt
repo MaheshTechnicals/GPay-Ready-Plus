@@ -424,6 +424,8 @@ object GpayFix {
     internal fun shouldLaunchAfterFix(ready: Boolean, openRequested: Boolean): Boolean =
         openRequested && ready
 
+    internal fun shouldRestoreOnAutoDisable(anythingOwed: Boolean): Boolean = anythingOwed
+
     internal fun shouldAbortQueuedRestore(
         capturedGen: Long,
         currentGen: Long,

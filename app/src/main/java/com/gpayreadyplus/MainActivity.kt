@@ -421,7 +421,31 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                         trailing = {
                             AppSwitch(autoOn, { on ->
                                 if (on) enableAuto()
-                                else { GpayFix.setAutoEnabled(ctx, false); autoOn = false; pendingAuto = false; GpayWatchService.stop(ctx); DebugStatus.invalidate(); tick++ }
+                                else {
+                                    GpayFix.setAutoEnabled(ctx, false)
+                                    autoOn = false
+                                    pendingAuto = false
+                                    GpayWatchService.stop(ctx)
+                                    if (GpayFix.shouldRestoreOnAutoDisable(GpayFix.isAnythingOwed(ctx))) {
+                                        when (val res = GpayFix.restoreAfterUse(ctx)) {
+                                            is GpayFix.RestoreResult.Restored -> {
+                                                val msg = if (res.count > 0) {
+                                                    "Auto restore off — restored ${res.count} service${if (res.count > 1) "s" else ""}"
+                                                } else {
+                                                    "Auto restore off — restored Developer options / debugging"
+                                                }
+                                                notify.show(msg, NoteKind.Success)
+                                            }
+                                            GpayFix.RestoreResult.Failed -> notify.show(
+                                                "Auto restore off, but couldn't restore — check adb permission",
+                                                NoteKind.Warning,
+                                            )
+                                            GpayFix.RestoreResult.Nothing -> Unit
+                                        }
+                                    }
+                                    DebugStatus.invalidate()
+                                    tick++
+                                }
                             })
                         },
                     )

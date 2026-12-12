@@ -321,4 +321,9 @@ class GpayFixTest {
         assertTrue(GpayFix.shouldAbortQueuedRestore(capturedGen = 3L, currentGen = 3L, autoEnabled = false, inTargetApp = false))
         assertTrue(GpayFix.shouldAbortQueuedRestore(capturedGen = 3L, currentGen = 3L, autoEnabled = true, inTargetApp = true))
     }
+
+    @Test fun turningAutoOffRestoresOnlyWhenOwed() {
+        assertTrue(GpayFix.shouldRestoreOnAutoDisable(anythingOwed = true))
+        assertFalse(GpayFix.shouldRestoreOnAutoDisable(anythingOwed = false))
+    }
 }
