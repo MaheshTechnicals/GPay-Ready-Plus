@@ -239,17 +239,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     val overlaySuspects by androidx.compose.runtime.produceState(emptyList<GpayFix.AppItem>(), overlayVersion) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { OverlayApps.suspects(ctx) }
     }
-    val status by androidx.compose.runtime.produceState(
-        HomeStatusSnapshot(
-            usageOk = true,
-            granted = true,
-            pay = GpayFix.PayState(a11yOn = false, devOn = false, usbOn = false),
-            targets = emptyList(),
-            controlCount = 0,
-            keptControlCount = 0,
-        ),
-        tick,
-    ) {
+    val status by androidx.compose.runtime.produceState<HomeStatusSnapshot?>(null, tick) {
         value = withContext(Dispatchers.Default) {
             HomeStatusSnapshot(
                 usageOk = GpayFix.hasUsageAccess(ctx),
@@ -258,15 +248,10 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                 targets = GpayFix.targetPackages(ctx).filter { GpayFix.isInstalled(ctx, it) },
                 controlCount = A11yAudit.controllingCount(ctx),
                 keptControlCount = A11yAudit.keptControllingCount(ctx),
+                missingPerms = Perms.missing(ctx),
             )
         }
     }
-    val usageOk = status.usageOk
-    val granted = status.granted
-    val pay = status.pay
-    val targets = status.targets
-    val controlCount = status.controlCount
-    val keptControlCount = status.keptControlCount
 
     fun enableAuto(): Boolean {
         if (!GpayFix.hasUsageAccess(ctx)) {
@@ -328,8 +313,8 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     }
 
     // ---- sheets ----
-    if (showPicker) AppPickerSheet(
-        selected = targets,
+    if (showPicker && status != null) AppPickerSheet(
+        selected = status?.targets ?: emptyList(),
         onDone = { pkgs -> GpayFix.setTargetPackages(ctx, pkgs); tick++ },
         onDismiss = { showPicker = false },
     )
@@ -356,9 +341,9 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
         TileIconSheet(pkg, onConfirm = { spec -> addTileForApp(ctx, pkg, slot, spec, notify) }, onDismiss = { tileSheetTarget = null })
     }
     if (showOverlay) OverlaySheet(overlaySuspects, onDismiss = { showOverlay = false; overlayVersion++ })
-    if (showAudit) A11yAuditSheet(granted, onChanged = { tick++ }, onDismiss = { showAudit = false })
+    if (showAudit) A11yAuditSheet(status?.granted == true, onChanged = { tick++ }, onDismiss = { showAudit = false })
     if (showRestart) RestartSheet(onDismiss = { showRestart = false })
-    if (showSetup) SetupSheet(granted, onDismiss = { showSetup = false })
+    if (showSetup) SetupSheet(status?.granted == true, onDismiss = { showSetup = false })
     if (showPerms) PermissionsSheet(onSecure = { showSetup = true }, onChanged = { tick++ }, onDismiss = { showPerms = false })
     if (showAppearance) AppearanceSheet(onDismiss = { showAppearance = false })
 
@@ -366,68 +351,77 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
 
     // ---- sections ----
     val statusSection: @Composable () -> Unit = {
-        Reveal(0) { StatusHero(granted, pay, keptControlCount, onSetup = { showSetup = true }, onRestart = { showRestart = true }) }
+        Reveal(0) { StatusHero(status, onSetup = { showSetup = true }, onRestart = { showRestart = true }) }
     }
 
     val appsSection: @Composable () -> Unit = {
+        val loaded = status
+        val appsState = resolveAppsState(loaded?.targets)
         Reveal(1) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 SectionHeader("Your apps") {
-                    TextButton(onClick = { showPicker = true }) {
-                        Text(if (targets.isEmpty()) "Choose" else "Edit", style = MaterialTheme.typography.labelLarge)
+                    if (appsState != AppsLoadState.Loading) {
+                        TextButton(onClick = { showPicker = true }) {
+                            Text(if (appsState == AppsLoadState.Empty) "Choose" else "Edit", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
-                if (targets.isEmpty()) {
-                    EmptyApps(onChoose = { showPicker = true })
-                } else {
-                    Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                        targets.forEach { pkg ->
-                            androidx.compose.runtime.key(pkg) {
-                                AppCard(
-                                    pkg = pkg, tick = tick, autoOn = autoOn && usageOk,
-                                    onRun = {
-                                        when {
-                                            !granted -> {
-                                                notify.show("Finish the one-time setup first", NoteKind.Warning)
-                                                showSetup = true
-                                            }
-                                            ctx.packageManager.getLaunchIntentForPackage(pkg) == null ->
-                                                notify.show("${GpayFix.labelFor(ctx, pkg)} isn't installed", NoteKind.Warning)
-                                            else -> {
-                                                val ok = GpayFix.runFixFor(ctx, pkg)
-                                                val st = GpayFix.payState(ctx)
-                                                when {
-                                                    !ok || !st.ready -> notify.show(
-                                                        "Still on: ${st.activeLabels().joinToString(" · ")} — ${GpayFix.labelFor(ctx, pkg)} not opened",
-                                                        NoteKind.Warning,
-                                                    )
-                                                    A11yAudit.keptControllingCount(ctx) > 0 -> notify.show("A kept blocking service is still on — GPay may block", NoteKind.Warning)
-                                                    !autoOn -> notify.show("Switched off. Turn on Auto restore to bring it back.", NoteKind.Info)
+                when (appsState) {
+                    AppsLoadState.Loading -> LoadingApps()
+                    AppsLoadState.Empty -> EmptyApps(onChoose = { showPicker = true })
+                    AppsLoadState.Loaded -> {
+                        val targets = loaded?.targets.orEmpty()
+                        val grantedNow = loaded?.granted == true
+                        val autoReady = loaded?.usageOk == true
+                        Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                            targets.forEach { pkg ->
+                                androidx.compose.runtime.key(pkg) {
+                                    AppCard(
+                                        pkg = pkg, tick = tick, autoOn = autoOn && autoReady,
+                                        onRun = {
+                                            when {
+                                                !grantedNow -> {
+                                                    notify.show("Finish the one-time setup first", NoteKind.Warning)
+                                                    showSetup = true
+                                                }
+                                                ctx.packageManager.getLaunchIntentForPackage(pkg) == null ->
+                                                    notify.show("${GpayFix.labelFor(ctx, pkg)} isn't installed", NoteKind.Warning)
+                                                else -> {
+                                                    val ok = GpayFix.runFixFor(ctx, pkg)
+                                                    val st = GpayFix.payState(ctx)
+                                                    when {
+                                                        !ok || !st.ready -> notify.show(
+                                                            "Still on: ${st.activeLabels().joinToString(" · ")} — ${GpayFix.labelFor(ctx, pkg)} not opened",
+                                                            NoteKind.Warning,
+                                                        )
+                                                        A11yAudit.keptControllingCount(ctx) > 0 -> notify.show("A kept blocking service is still on — GPay may block", NoteKind.Warning)
+                                                        !autoOn -> notify.show("Switched off. Turn on Auto restore to bring it back.", NoteKind.Info)
+                                                    }
                                                 }
                                             }
-                                        }
-                                        tick++
-                                    },
-                                    onAddHome = { homeSheetPkg = pkg },
-                                    onAddTile = {
-                                        val slot = GpayFix.freeOrExistingTileSlot(ctx, pkg)
-                                        if (slot != null) tileSheetTarget = pkg to slot
-                                        else replaceTilePkg = pkg
-                                    },
-                                    onToggleRestore = { on ->
-                                        GpayFix.setRestoreOnClose(ctx, pkg, on)
-                                        // "Restore on close" only does anything while Auto is running — so
-                                        // turning it on also turns Auto on (asking for Usage Access if needed).
-                                        if (on && !autoOn) enableAuto()
-                                        tick++
-                                    },
-                                    onNeedAuto = { enableAuto() },
-                                    onRemove = {
-                                        val name = GpayFix.labelFor(ctx, pkg)
-                                        val undo = GpayFix.removeTarget(ctx, pkg); tick++
-                                        notify.show("Removed $name", NoteKind.Info, "Undo") { undo(); tick++ }
-                                    },
-                                )
+                                            tick++
+                                        },
+                                        onAddHome = { homeSheetPkg = pkg },
+                                        onAddTile = {
+                                            val slot = GpayFix.freeOrExistingTileSlot(ctx, pkg)
+                                            if (slot != null) tileSheetTarget = pkg to slot
+                                            else replaceTilePkg = pkg
+                                        },
+                                        onToggleRestore = { on ->
+                                            GpayFix.setRestoreOnClose(ctx, pkg, on)
+                                            // "Restore on close" only does anything while Auto is running — so
+                                            // turning it on also turns Auto on (asking for Usage Access if needed).
+                                            if (on && !autoOn) enableAuto()
+                                            tick++
+                                        },
+                                        onNeedAuto = { enableAuto() },
+                                        onRemove = {
+                                            val name = GpayFix.labelFor(ctx, pkg)
+                                            val undo = GpayFix.removeTarget(ctx, pkg); tick++
+                                            notify.show("Removed $name", NoteKind.Info, "Undo") { undo(); tick++ }
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -438,17 +432,42 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
 
     val permSection: @Composable () -> Unit = {
         Reveal(1) {
-            val missing = remember(tick) { Perms.missing(ctx) }
+            val missing = status?.missingPerms
+            val permBadge = resolvePermBadgeState(missing)
             val st = MaterialTheme.status
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Panel {
                     ListRow(
                         "Permissions",
-                        subtitle = if (missing == 0) "Everything is allowed" else "$missing still need${if (missing == 1) "s" else ""} your OK",
-                        leading = { GlyphTile(if (missing == 0) Icons.Filled.Check else Icons.Filled.Warning, if (missing == 0) st.okContainer else st.warnContainer, if (missing == 0) st.onOkContainer else st.onWarnContainer) },
+                        subtitle = when (permBadge) {
+                            PermBadgeState.Loading -> "Checking permissions…"
+                            PermBadgeState.AllAllowed -> "Everything is allowed"
+                            PermBadgeState.Missing -> {
+                                val count = missing ?: 0
+                                "$count still need${if (count == 1) "s" else ""} your OK"
+                            }
+                        },
+                        leading = {
+                            when (permBadge) {
+                                PermBadgeState.Loading -> GlyphTile(
+                                    Icons.Filled.Refresh,
+                                    MaterialTheme.colorScheme.secondaryContainer,
+                                    MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                PermBadgeState.AllAllowed -> GlyphTile(Icons.Filled.Check, st.okContainer, st.onOkContainer)
+                                PermBadgeState.Missing -> GlyphTile(Icons.Filled.Warning, st.warnContainer, st.onWarnContainer)
+                            }
+                        },
                         trailing = {
-                            if (missing > 0) Pill("$missing to allow", st.warnContainer, st.onWarnContainer)
-                            else Pill("All set", st.okContainer, st.onOkContainer)
+                            when (permBadge) {
+                                PermBadgeState.Loading -> Pill(
+                                    "Checking",
+                                    MaterialTheme.colorScheme.secondaryContainer,
+                                    MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                PermBadgeState.AllAllowed -> Pill("All set", st.okContainer, st.onOkContainer)
+                                PermBadgeState.Missing -> Pill("${missing ?: 0} to allow", st.warnContainer, st.onWarnContainer)
+                            }
                             Spacer(Modifier.width(Space.xs)); Chevron()
                         },
                         onClick = { showPerms = true },
@@ -460,18 +479,20 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
 
     val autoSection: @Composable () -> Unit = {
         Reveal(2) {
+            val loaded = status
+            val usageDenied = loaded != null && !loaded.usageOk
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 SectionHeader("Automation")
                 Panel {
                     ListRow(
                         "Auto restore",
                         subtitle = when {
-                            autoOn && !usageOk -> "Usage Access was turned off. Tap to allow it again."
+                            autoOn && usageDenied -> "Usage Access was turned off. Tap to allow it again."
                             autoOn -> "Accessibility comes back when you close a selected app"
                             else -> "Switch services back on automatically after you pay"
                         },
                         leading = { GlyphTile(Icons.Filled.Refresh) },
-                        onClick = if (autoOn && !usageOk) ({ enableAuto() }) else null,
+                        onClick = if (autoOn && usageDenied) ({ enableAuto() }) else null,
                         trailing = {
                             AppSwitch(autoOn, { on ->
                                 if (on) enableAuto()
@@ -581,26 +602,44 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                 SectionHeader("Check your phone")
                 val s = MaterialTheme.status
                 Panel {
-                    val auditIssues = controlCount + keptControlCount
+                    val loaded = status
+                    val controlCount = loaded?.controlCount
+                    val keptControlCount = loaded?.keptControlCount
+                    val auditBadge = resolveAuditBadgeState(controlCount, keptControlCount)
                     ListRow(
                         "Accessibility check",
-                        subtitle = when {
-                            controlCount > 0 -> "See which services Google Pay blocks"
-                            keptControlCount > 0 -> "$keptControlCount kept service${if (keptControlCount > 1) "s" else ""} can block Google Pay"
-                            else -> "See which services Google Pay blocks"
+                        subtitle = when (auditBadge) {
+                            AuditBadgeState.Loading -> "Checking accessibility services…"
+                            AuditBadgeState.Blocking -> "See which services Google Pay blocks"
+                            AuditBadgeState.KeptOnly -> {
+                                val kept = keptControlCount ?: 0
+                                "$kept kept service${if (kept > 1) "s" else ""} can block Google Pay"
+                            }
+                            AuditBadgeState.AllClear -> "See which services Google Pay blocks"
                         },
                         leading = {
-                            GlyphTile(
-                                if (auditIssues > 0) Icons.Filled.Warning else Icons.Filled.Check,
-                                container = if (auditIssues > 0) s.warnContainer else s.okContainer,
-                                tint = if (auditIssues > 0) s.onWarnContainer else s.onOkContainer,
-                            )
+                            when (auditBadge) {
+                                AuditBadgeState.Loading -> GlyphTile(
+                                    Icons.Filled.Refresh,
+                                    MaterialTheme.colorScheme.secondaryContainer,
+                                    MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                AuditBadgeState.Blocking, AuditBadgeState.KeptOnly ->
+                                    GlyphTile(Icons.Filled.Warning, s.warnContainer, s.onWarnContainer)
+                                AuditBadgeState.AllClear ->
+                                    GlyphTile(Icons.Filled.Check, s.okContainer, s.onOkContainer)
+                            }
                         },
                         trailing = {
-                            when {
-                                controlCount > 0 -> Pill("$controlCount block", s.badContainer, s.onBadContainer)
-                                keptControlCount > 0 -> Pill("$keptControlCount kept", s.warnContainer, s.onWarnContainer)
-                                else -> Pill("All clear", s.okContainer, s.onOkContainer)
+                            when (auditBadge) {
+                                AuditBadgeState.Loading -> Pill(
+                                    "Checking",
+                                    MaterialTheme.colorScheme.secondaryContainer,
+                                    MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                AuditBadgeState.Blocking -> Pill("${controlCount ?: 0} block", s.badContainer, s.onBadContainer)
+                                AuditBadgeState.KeptOnly -> Pill("${keptControlCount ?: 0} kept", s.warnContainer, s.onWarnContainer)
+                                AuditBadgeState.AllClear -> Pill("All clear", s.okContainer, s.onOkContainer)
                             }
                         },
                         onClick = { showAudit = true },
@@ -660,7 +699,11 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                     RowDivider()
                     ListRow(
                         "One-time setup",
-                        subtitle = if (granted) "Permission granted" else "Needed once, over adb",
+                        subtitle = when (status?.granted) {
+                            null -> "Checking permission…"
+                            true -> "Permission granted"
+                            false -> "Needed once, over adb"
+                        },
                         leading = { GlyphTile(Icons.Filled.Settings) },
                         trailing = { Chevron() },
                         onClick = { showSetup = true },
@@ -758,22 +801,30 @@ private fun Chevron() {
 // Status hero
 // ---------------------------------------------------------------------------------------------
 
-private enum class Readiness { NeedsSetup, NotReady, Ready }
+internal enum class Readiness { Loading, NeedsSetup, NotReady, Ready }
 
 @Composable
-private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, keptControlCount: Int, onSetup: () -> Unit, onRestart: () -> Unit) {
+private fun StatusHero(status: HomeStatusSnapshot?, onSetup: () -> Unit, onRestart: () -> Unit) {
     val s = MaterialTheme.status
-    val state = when {
-        !granted -> Readiness.NeedsSetup
-        pay.ready -> Readiness.Ready
-        else -> Readiness.NotReady
-    }
+    val state = resolveReadiness(status?.granted, status?.pay?.ready)
+    val neutralBg = MaterialTheme.colorScheme.secondaryContainer
+    val neutralFg = MaterialTheme.colorScheme.onSecondaryContainer
     val container by animateColorAsState(
-        when (state) { Readiness.Ready -> s.okContainer; Readiness.NotReady -> s.warnContainer; Readiness.NeedsSetup -> s.badContainer },
+        when (state) {
+            Readiness.Loading -> neutralBg
+            Readiness.Ready -> s.okContainer
+            Readiness.NotReady -> s.warnContainer
+            Readiness.NeedsSetup -> s.badContainer
+        },
         tween(400), label = "heroBg",
     )
     val content by animateColorAsState(
-        when (state) { Readiness.Ready -> s.onOkContainer; Readiness.NotReady -> s.onWarnContainer; Readiness.NeedsSetup -> s.onBadContainer },
+        when (state) {
+            Readiness.Loading -> neutralFg
+            Readiness.Ready -> s.onOkContainer
+            Readiness.NotReady -> s.onWarnContainer
+            Readiness.NeedsSetup -> s.onBadContainer
+        },
         tween(400), label = "heroFg",
     )
     Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.large, color = container, contentColor = content) {
@@ -781,7 +832,12 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, keptControlCount
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(32.dp).clip(CircleShape).background(content.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
                     Crossfade(state, animationSpec = tween(300), label = "heroIcon") { st ->
-                        Icon(if (st == Readiness.Ready) Icons.Filled.Check else Icons.Filled.Warning, null, Modifier.size(18.dp))
+                        val icon = when (st) {
+                            Readiness.Loading -> Icons.Filled.Refresh
+                            Readiness.Ready -> Icons.Filled.Check
+                            Readiness.NotReady, Readiness.NeedsSetup -> Icons.Filled.Warning
+                        }
+                        Icon(icon, null, Modifier.size(18.dp))
                     }
                 }
                 Spacer(Modifier.width(Space.md))
@@ -795,6 +851,7 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, keptControlCount
                     Column {
                         Text(
                             when (st) {
+                                Readiness.Loading -> "Checking status…"
                                 Readiness.Ready -> "Ready to pay"
                                 Readiness.NotReady -> "Not ready yet"
                                 Readiness.NeedsSetup -> "Setup needed"
@@ -803,8 +860,9 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, keptControlCount
                         )
                         Text(
                             when (st) {
+                                Readiness.Loading -> "Checking accessibility, debugging and setup…"
                                 Readiness.Ready -> "Accessibility, Developer options and debugging are off."
-                                Readiness.NotReady -> "Still on: " + pay.activeLabels().joinToString(" · ")
+                                Readiness.NotReady -> "Still on: " + (status?.pay?.activeLabels()?.joinToString(" · ") ?: "")
                                 Readiness.NeedsSetup -> "Grant one permission over adb so the app can switch things off."
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -813,43 +871,47 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, keptControlCount
                 }
             }
 
-            if (granted) {
-                val bigText = LocalConfiguration.current.fontScale > 1.3f
-                val debugOn = pay.usbOn || pay.wirelessOn
-                if (bigText) {
-                    Column(verticalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
-                        StateChip("Accessibility", pay.a11yOn, Modifier.fillMaxWidth())
-                        StateChip("Dev options", pay.devOn, Modifier.fillMaxWidth())
-                        StateChip("USB debug", debugOn, Modifier.fillMaxWidth())
+            if (status != null) {
+                if (status.granted) {
+                    val pay = status.pay
+                    val keptControlCount = status.keptControlCount
+                    val bigText = LocalConfiguration.current.fontScale > 1.3f
+                    val debugOn = pay.usbOn || pay.wirelessOn
+                    if (bigText) {
+                        Column(verticalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
+                            StateChip("Accessibility", pay.a11yOn, Modifier.fillMaxWidth())
+                            StateChip("Dev options", pay.devOn, Modifier.fillMaxWidth())
+                            StateChip("USB debug", debugOn, Modifier.fillMaxWidth())
+                        }
+                    } else Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
+                        StateChip("Accessibility", pay.a11yOn, Modifier.weight(1f))
+                        StateChip("Dev options", pay.devOn, Modifier.weight(1f))
+                        StateChip("USB debug", debugOn, Modifier.weight(1f))
                     }
-                } else Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
-                    StateChip("Accessibility", pay.a11yOn, Modifier.weight(1f))
-                    StateChip("Dev options", pay.devOn, Modifier.weight(1f))
-                    StateChip("USB debug", debugOn, Modifier.weight(1f))
-                }
-                if (state == Readiness.Ready && keptControlCount > 0) {
-                    Text(
-                        "$keptControlCount blocking service${if (keptControlCount > 1) "s" else ""} marked “Stays on” — Google Pay may still block.",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-                // The one thing the three chips can't show: Google Pay may still remember an earlier block.
-                if (state == Readiness.Ready) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(MaterialTheme.shapes.medium)
-                            .pressable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRestart),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    if (state == Readiness.Ready && keptControlCount > 0) {
                         Text(
-                            "Still blocked? Restart once to clear Google Pay's saved check.",
-                            Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                            "$keptControlCount blocking service${if (keptControlCount > 1) "s" else ""} marked “Stays on” — Google Pay may still block.",
+                            style = MaterialTheme.typography.labelMedium,
                         )
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp))
                     }
+                    // The one thing the three chips can't show: Google Pay may still remember an earlier block.
+                    if (state == Readiness.Ready) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(MaterialTheme.shapes.medium)
+                                .pressable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRestart),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "Still blocked? Restart once to clear Google Pay's saved check.",
+                                Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                            )
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp))
+                        }
+                    }
+                } else {
+                    com.gpayreadyplus.CommandBlock()
+                    PrimaryButton("Open setup guide", onSetup, container = content, content = container)
                 }
-            } else {
-                com.gpayreadyplus.CommandBlock()
-                PrimaryButton("Open setup guide", onSetup, container = content, content = container)
             }
         }
     }
@@ -880,6 +942,24 @@ private fun StateChip(label: String, on: Boolean, modifier: Modifier = Modifier)
 // ---------------------------------------------------------------------------------------------
 // Apps
 // ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun LoadingApps() {
+    Panel {
+        Row(
+            Modifier.fillMaxWidth().padding(Space.lg),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.md),
+        ) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
+            Text(
+                "Loading your apps…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
 
 @Composable
 private fun EmptyApps(onChoose: () -> Unit) {
@@ -1039,7 +1119,38 @@ private data class HomeStatusSnapshot(
     val targets: List<String>,
     val controlCount: Int,
     val keptControlCount: Int,
+    val missingPerms: Int,
 )
+
+internal enum class AppsLoadState { Loading, Empty, Loaded }
+internal enum class PermBadgeState { Loading, AllAllowed, Missing }
+internal enum class AuditBadgeState { Loading, Blocking, KeptOnly, AllClear }
+
+internal fun resolveReadiness(granted: Boolean?, payReady: Boolean?): Readiness = when {
+    granted == null || payReady == null -> Readiness.Loading
+    !granted -> Readiness.NeedsSetup
+    payReady -> Readiness.Ready
+    else -> Readiness.NotReady
+}
+
+internal fun resolveAppsState(targets: List<String>?): AppsLoadState = when {
+    targets == null -> AppsLoadState.Loading
+    targets.isEmpty() -> AppsLoadState.Empty
+    else -> AppsLoadState.Loaded
+}
+
+internal fun resolvePermBadgeState(missing: Int?): PermBadgeState = when {
+    missing == null -> PermBadgeState.Loading
+    missing == 0 -> PermBadgeState.AllAllowed
+    else -> PermBadgeState.Missing
+}
+
+internal fun resolveAuditBadgeState(controlCount: Int?, keptControlCount: Int?): AuditBadgeState = when {
+    controlCount == null || keptControlCount == null -> AuditBadgeState.Loading
+    controlCount > 0 -> AuditBadgeState.Blocking
+    keptControlCount > 0 -> AuditBadgeState.KeptOnly
+    else -> AuditBadgeState.AllClear
+}
 
 private const val RELEASES_URL = "https://github.com/MaheshTechnicals/GPay-Ready-Plus/releases/latest"
 

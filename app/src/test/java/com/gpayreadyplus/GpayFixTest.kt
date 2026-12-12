@@ -609,4 +609,26 @@ class GpayFixTest {
         assertTrue(hint.contains("#3"))
         assertTrue(hint.contains("Quick Settings edit screen"))
     }
+
+    @Test fun homeStatusStartsInLoadingStateAndNeverFakesReadyEmptyOrAllowed() {
+        assertEquals(Readiness.Loading, resolveReadiness(granted = null, payReady = null))
+        assertEquals(Readiness.Loading, resolveReadiness(granted = true, payReady = null))
+        assertEquals(Readiness.Loading, resolveReadiness(granted = null, payReady = true))
+        assertEquals(Readiness.Ready, resolveReadiness(granted = true, payReady = true))
+        assertEquals(Readiness.NotReady, resolveReadiness(granted = true, payReady = false))
+        assertEquals(Readiness.NeedsSetup, resolveReadiness(granted = false, payReady = true))
+
+        assertEquals(AppsLoadState.Loading, resolveAppsState(null))
+        assertEquals(AppsLoadState.Empty, resolveAppsState(emptyList()))
+        assertEquals(AppsLoadState.Loaded, resolveAppsState(listOf("com.gpay")))
+
+        assertEquals(PermBadgeState.Loading, resolvePermBadgeState(null))
+        assertEquals(PermBadgeState.AllAllowed, resolvePermBadgeState(0))
+        assertEquals(PermBadgeState.Missing, resolvePermBadgeState(2))
+
+        assertEquals(AuditBadgeState.Loading, resolveAuditBadgeState(null, null))
+        assertEquals(AuditBadgeState.AllClear, resolveAuditBadgeState(0, 0))
+        assertEquals(AuditBadgeState.KeptOnly, resolveAuditBadgeState(0, 1))
+        assertEquals(AuditBadgeState.Blocking, resolveAuditBadgeState(1, 0))
+    }
 }
