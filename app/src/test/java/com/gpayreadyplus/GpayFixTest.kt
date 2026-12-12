@@ -530,4 +530,14 @@ class GpayFixTest {
         assertEquals(192 to 384, TileIcons.computeIconTargetSize(1000, 2000, 192))
         assertEquals(192 to 192, TileIcons.computeIconTargetSize(0, 100, 192))
     }
+
+    @Test fun trimGraphemesDoesNotSplitMultiCodeUnitEmoji() {
+        val grin = "\uD83D\uDE00" // 😀 (2 UTF-16 code units, 1 grapheme)
+        val fiveGrins = "$grin$grin$grin$grin$grin" // 10 code units; v.take(4) previously cut mid-pair
+        assertEquals(grin, trimGraphemes(grin, 4))
+        assertEquals("$grin$grin$grin$grin", trimGraphemes(fiveGrins, 4))
+        assertEquals("a$grin", trimGraphemes("a${grin}b", 2))
+        assertEquals("abcd", trimGraphemes("abcdef", 4))
+        assertEquals("", trimGraphemes(grin, 0))
+    }
 }

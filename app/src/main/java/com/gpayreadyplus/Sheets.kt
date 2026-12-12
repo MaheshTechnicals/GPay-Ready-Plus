@@ -377,7 +377,11 @@ fun TileIconSheet(pkg: String, onConfirm: (String) -> Unit, onDismiss: () -> Uni
 
             OutlinedTextField(
                 value = custom,
-                onValueChange = { v -> custom = v.take(4); spec = if (v.isBlank()) "d:ic_tile_payment" else "e:${v.take(4)}" },
+                onValueChange = { v ->
+                    val trimmed = trimGraphemes(v, 4)
+                    custom = trimmed
+                    spec = if (trimmed.isBlank()) "d:ic_tile_payment" else "e:$trimmed"
+                },
                 singleLine = true, label = { Text("Or type an emoji / symbol") },
                 shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
             )
@@ -388,6 +392,34 @@ fun TileIconSheet(pkg: String, onConfirm: (String) -> Unit, onDismiss: () -> Uni
             PrimaryButton("Add tile", { onConfirm(spec); close() }, Modifier.padding(bottom = Space.lg))
         }
     }
+}
+
+internal fun trimGraphemes(text: String, maxGraphemes: Int): String {
+    if (text.isEmpty() || maxGraphemes <= 0) return ""
+    // android.icu.text.BreakIterator handles ZWJ emoji on Android 28+; in JVM unit tests
+    // framework stubs return null, so fall back to java.text.BreakIterator.
+    val icu = runCatching { android.icu.text.BreakIterator.getCharacterInstance() }.getOrNull()
+    val end = if (icu != null) {
+        icu.setText(text)
+        advanceGraphemes(maxGraphemes, icu.first(), { icu.next() }, android.icu.text.BreakIterator.DONE)
+    } else {
+        val bi = java.text.BreakIterator.getCharacterInstance()
+        bi.setText(text)
+        advanceGraphemes(maxGraphemes, bi.first(), { bi.next() }, java.text.BreakIterator.DONE)
+    }
+    return text.substring(0, end)
+}
+
+private inline fun advanceGraphemes(maxGraphemes: Int, start: Int, next: () -> Int, done: Int): Int {
+    var count = 0
+    var end = start
+    while (count < maxGraphemes) {
+        val pos = next()
+        if (pos == done) break
+        end = pos
+        count++
+    }
+    return end
 }
 
 @Composable
