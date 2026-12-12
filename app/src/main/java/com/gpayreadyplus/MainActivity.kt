@@ -220,7 +220,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     var externalOn by remember { mutableStateOf(GpayFix.externalAutomation(ctx)) }
     var delaySec by remember { mutableIntStateOf(GpayFix.restoreDelaySec(ctx)) }
 
-    var showPicker by remember { mutableStateOf(false) }
+    var showPicker by rememberSaveable { mutableStateOf(false) }
     var showOverlay by remember { mutableStateOf(false) }
     var showAudit by remember { mutableStateOf(false) }
     var showRestart by remember { mutableStateOf(false) }

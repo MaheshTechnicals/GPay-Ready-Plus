@@ -55,6 +55,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -160,12 +162,17 @@ private fun Step(n: Int, text: String) {
 fun AppPickerSheet(selected: List<String>, onDone: (List<String>) -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val apps by produceState<List<GpayFix.AppItem>?>(null) {
-        value = withContext(Dispatchers.Default) { GpayFix.launchableApps(ctx) }
+        value = withContext(Dispatchers.Default) {
+            runCatching { GpayFix.launchableApps(ctx) }.getOrDefault(emptyList())
+        }
     }
-    val picked = remember { mutableStateListOf<String>().apply { addAll(selected) } }
-    // A saved app that has since been uninstalled isn't listed, so it can't be unticked — drop it.
-    LaunchedEffect(apps) { apps?.let { list -> val known = list.map { it.pkg }.toSet(); picked.removeAll { it !in known } } }
-    var query by remember { mutableStateOf("") }
+    val pickedSaver = remember {
+        Saver<List<String>, ArrayList<String>>(save = { ArrayList(it) }, restore = { it.toList() })
+    }
+    var picked by rememberSaveable(stateSaver = pickedSaver) { mutableStateOf(selected) }
+    // A saved app that has since been uninstalled isn't listed, so drop it only when apps loaded non-empty.
+    LaunchedEffect(apps) { picked = pruneUnavailablePicked(picked, apps) }
+    var query by rememberSaveable { mutableStateOf("") }
     // Chosen apps float to the top when the sheet opens; the order then stays put while tapping.
     val ordered by remember(apps) {
         derivedStateOf { apps?.sortedByDescending { it.pkg in selected } }
@@ -182,8 +189,9 @@ fun AppPickerSheet(selected: List<String>, onDone: (List<String>) -> Unit, onDis
             if (apps == null) {
                 androidx.compose.material3.CircularProgressIndicator(Modifier.align(Alignment.Center).size(32.dp), strokeWidth = 3.dp)
             } else if (shown.isEmpty()) {
+                val emptyMsg = if (apps.isNullOrEmpty() && query.isBlank()) "No launchable apps found" else "No apps match “$query”"
                 Text(
-                    "No apps match “$query”", Modifier.align(Alignment.Center).padding(Space.xl),
+                    emptyMsg, Modifier.align(Alignment.Center).padding(Space.xl),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
@@ -197,7 +205,7 @@ fun AppPickerSheet(selected: List<String>, onDone: (List<String>) -> Unit, onDis
                         Row(
                             Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(MaterialTheme.shapes.large).background(bg)
                                 .pressable(role = androidx.compose.ui.semantics.Role.Checkbox) {
-                                    if (on) picked.remove(app.pkg) else picked.add(app.pkg)
+                                    picked = if (on) picked.filter { it != app.pkg } else picked + app.pkg
                                 }
                                 .heightIn(min = 64.dp).padding(horizontal = Space.lg, vertical = Space.sm),
                             verticalAlignment = Alignment.CenterVertically,
@@ -221,10 +229,16 @@ fun AppPickerSheet(selected: List<String>, onDone: (List<String>) -> Unit, onDis
         Box(Modifier.padding(horizontal = Space.xl, vertical = Space.lg)) {
             PrimaryButton(
                 if (picked.isEmpty()) "Done" else "Done · ${picked.size} selected",
-                { onDone(picked.toList()); close() },
+                { onDone(picked); close() },
             )
         }
     }
+}
+
+internal fun pruneUnavailablePicked(picked: List<String>, loadedApps: List<GpayFix.AppItem>?): List<String> {
+    if (loadedApps.isNullOrEmpty()) return picked
+    val known = loadedApps.mapTo(HashSet(loadedApps.size)) { it.pkg }
+    return picked.filter { it in known }
 }
 
 // ---------------------------------------------------------------------------------------------

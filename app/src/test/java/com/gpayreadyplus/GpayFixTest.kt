@@ -540,4 +540,12 @@ class GpayFixTest {
         assertEquals("abcd", trimGraphemes("abcdef", 4))
         assertEquals("", trimGraphemes(grin, 0))
     }
+
+    @Test fun appPickerKeepsSelectionWhenAppsEmptyOrFailedAndPrunesUninstalled() {
+        val saved = listOf("com.gpay.app", "com.gone.app")
+        assertEquals(saved, pruneUnavailablePicked(saved, null))
+        assertEquals(saved, pruneUnavailablePicked(saved, emptyList()))
+        val loaded = listOf(GpayFix.AppItem("com.gpay.app", "GPay"), GpayFix.AppItem("com.other.app", "Other"))
+        assertEquals(listOf("com.gpay.app"), pruneUnavailablePicked(saved, loaded))
+    }
 }
