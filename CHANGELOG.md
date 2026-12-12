@@ -16,8 +16,9 @@ release needs a `## [x.y.z]` heading below.
 - **Open and close alerts** now deliver a single alert: shows the notification banner when allowed and
   enabled, and falls back to a toast only if the banner cannot be posted.
 - **Auto restore** polling interval tightened (`750ms` active / `1000ms` idle while screen is on) and
-  `runFixFor` waits up to ~500 ms for `AccessibilityManager` to unbind disabled services; if any
-  flagged setting stays on, it no longer opens the payment app and keeps owed state so restore still works.
+  `runFixFor` checks that the target app is installed and launchable before changing any setting,
+  waits up to ~500 ms for `AccessibilityManager` to unbind disabled services, and if any flagged
+  setting stays on, does not open the payment app while keeping owed state so restore still works.
 - **Status card & Accessibility check** now warn clearly when a blocking (`CONTROL`) service is marked
   "Stays on", and also track **Wireless debugging** (`adb_wifi_enabled`) in the pay-ready check.
 - Exported `DispatchActivity` validates `WRITE_SECURE_SETTINGS` before launching payment apps (opening

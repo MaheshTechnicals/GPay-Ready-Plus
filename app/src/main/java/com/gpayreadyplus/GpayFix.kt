@@ -91,8 +91,19 @@ object GpayFix {
         }
     }
 
-    /** The app the one-tap fix opens (the first selected). */
-    fun primaryTarget(ctx: Context): String = targetPackages(ctx).firstOrNull() ?: GPAY
+    fun isLaunchable(ctx: Context, pkg: String): Boolean = runCatching {
+        isInstalled(ctx, pkg) && ctx.packageManager.getLaunchIntentForPackage(pkg) != null
+    }.getOrDefault(false)
+
+    internal fun selectPrimaryTarget(targets: List<String>, isLaunchable: (String) -> Boolean): String? =
+        targets.firstOrNull { isLaunchable(it) }
+
+    internal fun canDisableForTarget(openRequested: Boolean, launchable: Boolean): Boolean =
+        !openRequested || launchable
+
+    /** The first installed, launchable selected app (null if none). */
+    fun primaryTarget(ctx: Context): String? =
+        selectPrimaryTarget(targetPackages(ctx)) { isLaunchable(ctx, it) }
     fun isTarget(ctx: Context, pkg: String?): Boolean = pkg != null && pkg in targetPackages(ctx)
 
     private fun labelOf(ctx: Context, pkg: String): String = runCatching {
@@ -100,12 +111,14 @@ object GpayFix {
         pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault(pkg)
 
-    fun primaryLabel(ctx: Context): String = labelOf(ctx, primaryTarget(ctx))
+    fun primaryLabel(ctx: Context): String =
+        primaryTarget(ctx)?.let { labelOf(ctx, it) } ?: "No app selected"
 
     /** "Google Pay" for one, or "Google Pay +2" for several. */
     fun targetsLabel(ctx: Context): String {
-        val pkgs = targetPackages(ctx)
-        val first = labelOf(ctx, pkgs.firstOrNull() ?: GPAY)
+        val pkgs = targetPackages(ctx).filter { isLaunchable(ctx, it) }
+        val firstPkg = pkgs.firstOrNull() ?: return "No app selected"
+        val first = labelOf(ctx, firstPkg)
         return if (pkgs.size <= 1) first else "$first +${pkgs.size - 1}"
     }
 
@@ -578,12 +591,17 @@ object GpayFix {
             ?.let { ctx.startActivity(it) }
     }
 
-    fun openTarget(ctx: Context) = openApp(ctx, primaryTarget(ctx))
+    fun openTarget(ctx: Context) = primaryTarget(ctx)?.let { openApp(ctx, it) }
 
-    /** The full fix for ONE app: accessibility OFF + Developer Options / USB-debugging OFF → stop that
-     *  app + Play Services → wait up to ~500ms for AccessibilityManager to unbind → open only if ready.
+    /** The full fix for ONE app: verify launchability (when [open] = true) BEFORE changing any
+     *  setting → accessibility OFF + Developer Options / USB-debugging OFF → stop that app + Play
+     *  Services → wait up to ~500ms for AccessibilityManager to unbind → open only if ready.
      *  If not ready, keeps owed state intact so restore still works and alerts what stayed on. */
     fun runFixFor(ctx: Context, pkg: String, open: Boolean = true): Boolean {
+        if (!canDisableForTarget(open, isLaunchable(ctx, pkg))) {
+            Alerts.show(ctx, "Choose an app", "${labelFor(ctx, pkg)} is not installed or cannot be opened", false)
+            return false
+        }
         if (!isWriteGranted(ctx)) {
             Alerts.attention(ctx, "Setup permission missing", "Grant WRITE_SECURE_SETTINGS over adb first.")
             return false
@@ -616,7 +634,14 @@ object GpayFix {
     }
 
     /** The full fix for the primary app (the main action / generic tile). */
-    fun runFix(ctx: Context, open: Boolean = true): Boolean = runFixFor(ctx, primaryTarget(ctx), open)
+    fun runFix(ctx: Context, open: Boolean = true): Boolean {
+        val pkg = primaryTarget(ctx)
+        if (pkg == null) {
+            Alerts.show(ctx, "Choose an app", "Pick an installed payment app in GPay Ready Plus first", false)
+            return false
+        }
+        return runFixFor(ctx, pkg, open)
+    }
 
     // --- external automation guard (off by default) & per-install dispatch token ---
     fun externalAutomation(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_EXTERNAL_AUTO, false)

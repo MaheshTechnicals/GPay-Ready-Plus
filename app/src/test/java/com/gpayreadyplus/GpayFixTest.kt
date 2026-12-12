@@ -245,4 +245,24 @@ class GpayFixTest {
         assertFalse(GpayFix.shouldLaunchAfterFix(ready = true, openRequested = false))
         assertFalse(GpayFix.shouldLaunchAfterFix(ready = false, openRequested = false))
     }
+
+    @Test fun primaryTargetSelectsFirstLaunchableOrNull() {
+        val launchable = setOf("com.bank.app", "com.upi.app")
+        assertEquals(
+            "com.bank.app",
+            GpayFix.selectPrimaryTarget(listOf("com.missing.app", "com.bank.app", "com.upi.app")) { it in launchable },
+        )
+        assertEquals(
+            null,
+            GpayFix.selectPrimaryTarget(listOf("com.missing.app")) { it in launchable },
+        )
+        assertEquals(
+            null,
+            GpayFix.selectPrimaryTarget(emptyList()) { it in launchable },
+        )
+
+        assertTrue(GpayFix.canDisableForTarget(openRequested = true, launchable = true))
+        assertFalse(GpayFix.canDisableForTarget(openRequested = true, launchable = false))
+        assertTrue(GpayFix.canDisableForTarget(openRequested = false, launchable = false))
+    }
 }
