@@ -591,4 +591,11 @@ class GpayFixTest {
         )
         assertEquals(1, Perms.countMissingRequired(itemsWithAutoOn))
     }
+
+    @Test fun screenOffKeepsPollingOnlyWhileRestorePending() {
+        assertTrue(GpayWatchService.shouldContinuePolling(screenOn = true, armed = false, restoreQueued = false))
+        assertTrue(GpayWatchService.shouldContinuePolling(screenOn = false, armed = true, restoreQueued = false))
+        assertTrue(GpayWatchService.shouldContinuePolling(screenOn = false, armed = false, restoreQueued = true))
+        assertFalse(GpayWatchService.shouldContinuePolling(screenOn = false, armed = false, restoreQueued = false))
+    }
 }

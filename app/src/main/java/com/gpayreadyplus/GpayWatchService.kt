@@ -58,6 +58,7 @@ class GpayWatchService : Service() {
     private var lastEventTimeMs = 0L
     private var lastEventPkg: String? = null
     private var usageWarned = false
+    private var screenOn = true
 
     private fun cancelQueuedRestore() {
         if (::handler.isInitialized) handler.removeCallbacks(restoreTask)
@@ -66,43 +67,49 @@ class GpayWatchService : Service() {
 
     private val restoreTask = Runnable {
         restoreQueued = false
-        val app = applicationContext
-        val currentGen = GpayFix.fixGeneration(app)
-        if (GpayFix.shouldAbortQueuedRestore(pendingRestoreGen, currentGen, GpayFix.autoEnabled(app), GpayFix.isTarget(app, currentFg))) {
-            return@Runnable
-        }
-        val leaving = pendingRestorePkg
-        val name = leaving?.let { GpayFix.labelFor(app, it) } ?: "App"
-        val res = GpayFix.restoreAllForGeneration(app, pendingRestoreGen) ?: return@Runnable
-        when (res) {
-            is GpayFix.RestoreResult.Restored -> {
-                retries = 0
-                gaveUp = false
-                held = false
-                if (res.count > 0) Alerts.show(app, "$name closed", "Accessibility is back on", true)
-                else Alerts.show(app, "$name closed", "Everything is back to normal", true)
+        try {
+            val app = applicationContext
+            val currentGen = GpayFix.fixGeneration(app)
+            if (GpayFix.shouldAbortQueuedRestore(pendingRestoreGen, currentGen, GpayFix.autoEnabled(app), GpayFix.isTarget(app, currentFg))) {
+                return@Runnable
             }
-            GpayFix.RestoreResult.Nothing -> {
-                retries = 0
-                gaveUp = false
-                held = false
-            }
-            GpayFix.RestoreResult.Failed -> {
-                val decision = decideOnRestoreFailure(retries, System.currentTimeMillis())
-                retries = decision.nextRetries
-                gaveUp = decision.gaveUp
-                if (decision.shouldRetry) {
-                    armed = true
-                    lastTargetAt = decision.nextLastTargetAt
-                    Alerts.show(app, "Couldn't restore settings", "Setup permission may have been revoked", false)
-                } else {
-                    armed = false
-                    Alerts.attention(
-                        app,
-                        "Couldn't restore settings",
-                        "Auto restore stopped retrying. Tap to open GPay Ready Plus.",
-                    )
+            val leaving = pendingRestorePkg
+            val name = leaving?.let { GpayFix.labelFor(app, it) } ?: "App"
+            val res = GpayFix.restoreAllForGeneration(app, pendingRestoreGen) ?: return@Runnable
+            when (res) {
+                is GpayFix.RestoreResult.Restored -> {
+                    retries = 0
+                    gaveUp = false
+                    held = false
+                    if (res.count > 0) Alerts.show(app, "$name closed", "Accessibility is back on", true)
+                    else Alerts.show(app, "$name closed", "Everything is back to normal", true)
                 }
+                GpayFix.RestoreResult.Nothing -> {
+                    retries = 0
+                    gaveUp = false
+                    held = false
+                }
+                GpayFix.RestoreResult.Failed -> {
+                    val decision = decideOnRestoreFailure(retries, System.currentTimeMillis())
+                    retries = decision.nextRetries
+                    gaveUp = decision.gaveUp
+                    if (decision.shouldRetry) {
+                        armed = true
+                        lastTargetAt = decision.nextLastTargetAt
+                        Alerts.show(app, "Couldn't restore settings", "Setup permission may have been revoked", false)
+                    } else {
+                        armed = false
+                        Alerts.attention(
+                            app,
+                            "Couldn't restore settings",
+                            "Auto restore stopped retrying. Tap to open GPay Ready Plus.",
+                        )
+                    }
+                }
+            }
+        } finally {
+            if (!shouldContinuePolling(screenOn, armed, restoreQueued) && ::handler.isInitialized) {
+                handler.removeCallbacks(poll)
             }
         }
     }
@@ -112,7 +119,10 @@ class GpayWatchService : Service() {
             // An exception here would take the whole app process down, so never let one escape.
             runCatching { tick() }
             // Fast while a target app is in front or a restore is pending; relaxed otherwise.
-            handler.postDelayed(this, if (busy()) FAST_MS else IDLE_MS)
+            // Stop once screen is off and no restore remains pending.
+            if (shouldContinuePolling(screenOn, armed, restoreQueued)) {
+                handler.postDelayed(this, if (busy()) FAST_MS else IDLE_MS)
+            }
         }
     }
 
@@ -127,14 +137,26 @@ class GpayWatchService : Service() {
         )
     }
 
-    /** No point polling while the screen is off — nothing can come to the foreground. Pause, and catch
-     *  up (the event query looks back) the moment the screen turns on. */
+    /** Pause polling while the screen is off unless a restore is pending; once it runs, stop. */
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
             if (!::handler.isInitialized) return
-            handler.removeCallbacks(poll)
-            if (i?.action == Intent.ACTION_SCREEN_ON) handler.post(poll)
-            // SCREEN_OFF: stay paused. A pending restore still runs on the next screen-on.
+            val action = i?.action ?: return
+            handler.post {
+                when (action) {
+                    Intent.ACTION_SCREEN_ON -> {
+                        screenOn = true
+                        handler.removeCallbacks(poll)
+                        handler.post(poll)
+                    }
+                    Intent.ACTION_SCREEN_OFF -> {
+                        screenOn = false
+                        if (!shouldContinuePolling(screenOn, armed, restoreQueued)) {
+                            handler.removeCallbacks(poll)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -163,7 +185,8 @@ class GpayWatchService : Service() {
                 })
             }
             val pm = getSystemService(android.os.PowerManager::class.java)
-            if (pm == null || pm.isInteractive) handler.post(poll)
+            screenOn = pm == null || pm.isInteractive
+            if (shouldContinuePolling(screenOn, armed, restoreQueued)) handler.post(poll)
         }
         return START_STICKY
     }
@@ -424,6 +447,12 @@ class GpayWatchService : Service() {
             inTargetApp: Boolean,
             gaveUp: Boolean,
         ): Boolean = !gaveUp && (armed || restoreQueued || inTargetApp)
+
+        internal fun shouldContinuePolling(
+            screenOn: Boolean,
+            armed: Boolean,
+            restoreQueued: Boolean,
+        ): Boolean = screenOn || armed || restoreQueued
 
         fun start(ctx: Context) {
             val i = Intent(ctx, GpayWatchService::class.java)
