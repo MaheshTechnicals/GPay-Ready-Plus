@@ -350,4 +350,32 @@ class GpayFixTest {
         assertFalse(A11yAudit.shouldReadLiveManager(writeGranted = true))
         assertTrue(A11yAudit.shouldReadLiveManager(writeGranted = false))
     }
+
+    @Test fun staleFixWith750msTicksQueuesOnceAndRestoresExactlyOnce() {
+        var fixAt = 1_000L
+        var now = fixAt + 120_000L // 120 s old fix
+        val lastTargetAt = fixAt
+        var armed = false
+        val held = false
+        var restoreQueued = false
+        var scheduledAt = Long.MAX_VALUE
+        var restoreCount = 0
+
+        // Simulate 20 ticks every 750 ms (15 s total), executing the delayed task when due.
+        repeat(20) {
+            if (restoreQueued && now >= scheduledAt) {
+                restoreQueued = false
+                scheduledAt = Long.MAX_VALUE
+                restoreCount++
+                fixAt = 0L // restore succeeds and clears fix_active_at
+            }
+            if (GpayWatchService.shouldQueueRestore(armed, fixAt, held, restoreQueued, lastTargetAt, now)) {
+                armed = false
+                restoreQueued = true
+                scheduledAt = now + 1200L
+            }
+            now += 750L
+        }
+        assertEquals(1, restoreCount)
+    }
 }

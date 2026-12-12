@@ -53,8 +53,15 @@ class GpayWatchService : Service() {
     private var seeded = false
     private var pendingRestorePkg: String? = null
     private var pendingRestoreGen: Long = 0L
+    private var restoreQueued = false
+
+    private fun cancelQueuedRestore() {
+        if (::handler.isInitialized) handler.removeCallbacks(restoreTask)
+        restoreQueued = false
+    }
 
     private val restoreTask = Runnable {
+        restoreQueued = false
         val app = applicationContext
         val currentGen = GpayFix.fixGeneration(app)
         if (GpayFix.shouldAbortQueuedRestore(pendingRestoreGen, currentGen, GpayFix.autoEnabled(app), GpayFix.isTarget(app, currentFg))) {
@@ -92,7 +99,7 @@ class GpayWatchService : Service() {
     /** True when the next few seconds matter: we're in a target app, about to restore, or a fix is pending. */
     private fun busy(): Boolean {
         val fg = currentFg
-        return armed || (fg != null && GpayFix.isTarget(this, fg)) || GpayFix.fixActiveAt(applicationContext) != 0L
+        return armed || restoreQueued || (fg != null && GpayFix.isTarget(this, fg)) || GpayFix.fixActiveAt(applicationContext) != 0L
     }
 
     /** No point polling while the screen is off — nothing can come to the foreground. Pause, and catch
@@ -137,7 +144,7 @@ class GpayWatchService : Service() {
 
     private fun tick() {
         if (!GpayFix.autoEnabled(this)) {
-            handler.removeCallbacks(restoreTask)
+            cancelQueuedRestore()
             stopSelf()
             return
         }
@@ -166,7 +173,7 @@ class GpayWatchService : Service() {
         }
         seeded = true
         if (sawTarget != null) {
-            handler.removeCallbacks(restoreTask)
+            cancelQueuedRestore()
             lastTarget = sawTarget
             armed = true
             held = false
@@ -179,7 +186,7 @@ class GpayWatchService : Service() {
         if (GpayFix.isTarget(this, fg)) {
             // In a target app: keep accessibility + dev/USB debugging OFF, and ARM restore for when
             // we leave. Cancel any pending restore immediately so we never restore mid-payment.
-            handler.removeCallbacks(restoreTask)
+            cancelQueuedRestore()
             lastTargetAt = now
             lastTarget = fg
             armed = true
@@ -193,9 +200,7 @@ class GpayWatchService : Service() {
         if (sawTarget != null && !announced) announceOpen(sawTarget)
         announced = false
         val fixAt = GpayFix.fixActiveAt(applicationContext)
-        val sinceActive = maxOf(lastTargetAt, if (fixAt != 0L) fixAt else 0L)
-        val stale = fixAt != 0L && !held && now - fixAt >= STALE_FIX_MS
-        if ((armed || stale) && now - sinceActive >= RESTORE_DELAY_MS) {
+        if (shouldQueueRestore(armed, fixAt, held, restoreQueued, lastTargetAt, now)) {
             val app = applicationContext
             val leaving = lastTarget ?: GpayFix.fixTarget(app)
             armed = false
@@ -206,8 +211,8 @@ class GpayWatchService : Service() {
                 GpayFix.killBackground(app, GpayFix.GMS)
                 pendingRestorePkg = leaving
                 pendingRestoreGen = GpayFix.fixGeneration(app)
-                handler.removeCallbacks(restoreTask)
-                handler.postDelayed(restoreTask, 1200)
+                restoreQueued = true
+                handler.postDelayed(restoreTask, RESTORE_QUEUE_DELAY_MS)
             } else {
                 held = true
                 val name = GpayFix.labelFor(app, leaving)
@@ -265,8 +270,8 @@ class GpayWatchService : Service() {
         runCatching {
             if (::handler.isInitialized) {
                 handler.removeCallbacks(poll)
-                handler.removeCallbacks(restoreTask)
             }
+            cancelQueuedRestore()
         }
         thread?.quitSafely()
         thread = null
@@ -283,8 +288,24 @@ class GpayWatchService : Service() {
         private const val RESTORE_DELAY_MS = 4000L
         /** A pending fix whose app was never seen opening is undone after this long away from targets. */
         private const val STALE_FIX_MS = 45_000L
+        private const val RESTORE_QUEUE_DELAY_MS = 1200L
         private const val RETRY_DELAY_MS = 10_000L
         private const val MAX_RETRIES = 5
+
+        internal fun shouldQueueRestore(
+            armed: Boolean,
+            fixAt: Long,
+            held: Boolean,
+            restoreQueued: Boolean,
+            lastTargetAt: Long,
+            now: Long,
+        ): Boolean {
+            if (restoreQueued) return false
+            val sinceActive = maxOf(lastTargetAt, if (fixAt != 0L) fixAt else 0L)
+            if (now - sinceActive < RESTORE_DELAY_MS) return false
+            val stale = fixAt != 0L && !held && now - fixAt >= STALE_FIX_MS
+            return armed || stale
+        }
         fun start(ctx: Context) {
             val i = Intent(ctx, GpayWatchService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
