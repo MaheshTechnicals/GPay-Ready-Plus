@@ -239,12 +239,34 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     val overlaySuspects by androidx.compose.runtime.produceState(emptyList<GpayFix.AppItem>(), overlayVersion) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { OverlayApps.suspects(ctx) }
     }
-    val usageOk = remember(tick) { GpayFix.hasUsageAccess(ctx) }
-    val granted = remember(tick) { GpayFix.isWriteGranted(ctx) }
-    val pay = remember(tick) { GpayFix.payState(ctx) }
-    val targets = remember(tick) { GpayFix.targetPackages(ctx).filter { GpayFix.isInstalled(ctx, it) } }
-    val controlCount = remember(tick) { A11yAudit.controllingCount(ctx) }
-    val keptControlCount = remember(tick) { A11yAudit.keptControllingCount(ctx) }
+    val status by androidx.compose.runtime.produceState(
+        HomeStatusSnapshot(
+            usageOk = true,
+            granted = true,
+            pay = GpayFix.PayState(a11yOn = false, devOn = false, usbOn = false),
+            targets = emptyList(),
+            controlCount = 0,
+            keptControlCount = 0,
+        ),
+        tick,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            HomeStatusSnapshot(
+                usageOk = GpayFix.hasUsageAccess(ctx),
+                granted = GpayFix.isWriteGranted(ctx),
+                pay = GpayFix.payState(ctx),
+                targets = GpayFix.targetPackages(ctx).filter { GpayFix.isInstalled(ctx, it) },
+                controlCount = A11yAudit.controllingCount(ctx),
+                keptControlCount = A11yAudit.keptControllingCount(ctx),
+            )
+        }
+    }
+    val usageOk = status.usageOk
+    val granted = status.granted
+    val pay = status.pay
+    val targets = status.targets
+    val controlCount = status.controlCount
+    val keptControlCount = status.keptControlCount
 
     fun enableAuto(): Boolean {
         if (!GpayFix.hasUsageAccess(ctx)) {
@@ -267,7 +289,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                 tick++
                 // Overlay permissions change in another screen; look again every ~16s.
                 if (tick % 8 == 0) overlayVersion++
-                if (GpayFix.debugMode(ctx)) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} }
+                if (GpayFix.debugMode(ctx)) { withContext(Dispatchers.Default) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} } }
                 // Back from the Usage Access screen with the permission granted → finish turning Auto on.
                 if (pendingAuto && GpayFix.hasUsageAccess(ctx)) {
                     if (enableAuto()) notify.show("Auto restore is on", NoteKind.Success)
@@ -998,6 +1020,15 @@ private fun addTileForApp(ctx: Context, pkg: String, slot: Int, spec: String, no
         }
     }.onFailure { notify.show("Add the tile from the Quick Settings edit screen", NoteKind.Info) }
 }
+
+private data class HomeStatusSnapshot(
+    val usageOk: Boolean,
+    val granted: Boolean,
+    val pay: GpayFix.PayState,
+    val targets: List<String>,
+    val controlCount: Int,
+    val keptControlCount: Int,
+)
 
 private const val RELEASES_URL = "https://github.com/MaheshTechnicals/GPay-Ready-Plus/releases/latest"
 

@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -94,6 +95,7 @@ import com.gpayreadyplus.ui.TonalButton
 import com.gpayreadyplus.ui.pressable
 import com.gpayreadyplus.ui.status
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 const val SETUP_COMMAND = "adb shell pm grant com.gpayreadyplus android.permission.WRITE_SECURE_SETTINGS"
@@ -249,14 +251,27 @@ internal fun pruneUnavailablePicked(picked: List<String>, loadedApps: List<GpayF
 fun HomeIconSheet(pkg: String, onPickImage: () -> Unit, onChosen: (Bitmap?) -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val notify = LocalNotifier.current
-    val packs = remember { IconPacks.installed(ctx) }
-    val label = remember(pkg) { GpayFix.labelFor(ctx, pkg) }
+    val scope = rememberCoroutineScope()
+    val packs by produceState<List<IconPacks.Pack>?>(null) {
+        value = withContext(Dispatchers.Default) { IconPacks.installed(ctx) }
+    }
+    val label by produceState(pkg, pkg) {
+        value = withContext(Dispatchers.Default) { GpayFix.labelFor(ctx, pkg) }
+    }
+    var loading by remember { mutableStateOf(false) }
     AppSheet(onDismiss, "Home screen icon", "Choose how “$label” looks on your Home screen.") { close ->
         Panel(Modifier.padding(horizontal = Space.gutter)) {
             ListRow(
                 "App's own icon", leading = { AppAvatar(pkg, 40.dp) },
                 trailing = { Chevron() },
-                onClick = { onChosen(TileIcons.appIconBitmap(ctx, pkg, 192)); close() },
+                onClick = {
+                    if (loading) return@ListRow
+                    loading = true
+                    scope.launch {
+                        val bmp = withContext(Dispatchers.Default) { TileIcons.appIconBitmap(ctx, pkg, 192) }
+                        onChosen(bmp); close()
+                    }
+                },
             )
             RowDivider()
             ListRow(
@@ -271,7 +286,12 @@ fun HomeIconSheet(pkg: String, onPickImage: () -> Unit, onChosen: (Bitmap?) -> U
             "Icon packs", Modifier.padding(horizontal = Space.xl).padding(bottom = Space.sm),
             style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (packs.isEmpty()) {
+        val loadedPacks = packs
+        if (loadedPacks == null) {
+            Box(Modifier.fillMaxWidth().padding(Space.xl)) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), strokeWidth = 2.5.dp)
+            }
+        } else if (loadedPacks.isEmpty()) {
             Text(
                 "No icon packs installed.", Modifier.padding(horizontal = Space.xl).padding(bottom = Space.xl),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -279,14 +299,21 @@ fun HomeIconSheet(pkg: String, onPickImage: () -> Unit, onChosen: (Bitmap?) -> U
         } else {
             Panel(Modifier.padding(horizontal = Space.gutter).padding(bottom = Space.xl)) {
                 Column {
-                    packs.forEachIndexed { idx, pack ->
+                    loadedPacks.forEachIndexed { idx, pack ->
                         if (idx > 0) RowDivider()
                         ListRow(
                             pack.label, leading = { AppAvatar(pack.pkg, 40.dp) }, trailing = { Chevron() },
                             onClick = {
-                                val icon = IconPacks.iconFor(ctx, pack.pkg, pkg)
-                                if (icon == null) notify.show("No icon for this app in the pack — using its own icon", NoteKind.Info)
-                                onChosen(icon ?: TileIcons.appIconBitmap(ctx, pkg, 192)); close()
+                                if (loading) return@ListRow
+                                loading = true
+                                scope.launch {
+                                    val (icon, missing) = withContext(Dispatchers.Default) {
+                                        val chosen = IconPacks.iconFor(ctx, pack.pkg, pkg)
+                                        (chosen ?: TileIcons.appIconBitmap(ctx, pkg, 192)) to (chosen == null)
+                                    }
+                                    if (missing) notify.show("No icon for this app in the pack — using its own icon", NoteKind.Info)
+                                    onChosen(icon); close()
+                                }
                             },
                         )
                     }
