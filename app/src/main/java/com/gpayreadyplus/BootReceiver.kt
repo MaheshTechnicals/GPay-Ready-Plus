@@ -10,6 +10,13 @@ class BootReceiver : BroadcastReceiver() {
         val action = intent?.action
         if (!shouldHandleAction(action)) return
         if (shouldForgetPendingFix(action)) GpayFix.forgetPendingFix(context)
+        if (shouldNotifyOwedAtBoot(action, GpayFix.isAnythingOwed(context))) {
+            Alerts.attention(
+                context,
+                "Services are still off",
+                "Tap to restore when you are ready.",
+            )
+        }
         if (shouldStartWatcher(action, GpayFix.autoEnabled(context))) {
             try { GpayWatchService.start(context) } catch (_: Throwable) {}
         }
@@ -21,6 +28,9 @@ class BootReceiver : BroadcastReceiver() {
 
         internal fun shouldForgetPendingFix(action: String?): Boolean =
             action == Intent.ACTION_BOOT_COMPLETED
+
+        internal fun shouldNotifyOwedAtBoot(action: String?, anythingOwed: Boolean): Boolean =
+            action == Intent.ACTION_BOOT_COMPLETED && anythingOwed
 
         internal fun shouldStartWatcher(action: String?, autoEnabled: Boolean): Boolean =
             autoEnabled && shouldHandleAction(action)

@@ -492,4 +492,12 @@ class GpayFixTest {
         assertTrue(BootReceiver.shouldStartWatcher(replaced, autoEnabled = true))
         assertFalse(BootReceiver.shouldStartWatcher(replaced, autoEnabled = false))
     }
+
+    @Test fun bootNotifiesOnlyWhenOwedAndOnlyOnBootCompleted() {
+        val boot = "android.intent.action.BOOT_COMPLETED"
+        val replaced = "android.intent.action.MY_PACKAGE_REPLACED"
+        assertTrue(BootReceiver.shouldNotifyOwedAtBoot(boot, anythingOwed = true))
+        assertFalse(BootReceiver.shouldNotifyOwedAtBoot(boot, anythingOwed = false))
+        assertFalse(BootReceiver.shouldNotifyOwedAtBoot(replaced, anythingOwed = true))
+    }
 }

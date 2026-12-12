@@ -8,6 +8,10 @@ release needs a `## [x.y.z]` heading below.
 
 ## [Unreleased]
 
+### Added
+- **Boot restore reminder**: after a reboot, if accessibility or debugging settings are still owed,
+  a "Tap to restore" notification is shown without auto-restoring.
+
 ### Changed
 - **Restore delay setting** in Settings → Automation (default 15 s; choices 5–60 s) so brief OTP
   or bank app switches don't restore mid-payment, while scaling the stale-fix timeout accordingly.
@@ -66,6 +70,10 @@ release needs a `## [x.y.z]` heading below.
 ## [1.2]
 
 First release as **GPay Ready Plus**: a rebrand, a new package name and a full redesign.
+
+### Added
+- **Boot restore reminder**: after a reboot, if accessibility or debugging settings are still owed,
+  a "Tap to restore" notification is shown without auto-restoring.
 
 ### Changed
 - **Renamed** to GPay Ready Plus. The package is now `com.gpayreadyplus`, so it installs next to the old
