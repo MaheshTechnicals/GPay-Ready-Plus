@@ -434,7 +434,7 @@ fun OverlaySheet(apps: List<GpayFix.AppItem>, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     AppSheet(
         onDismiss, "Apps drawing over the screen",
-        "With “Display over other apps” on, these can make Google Pay refuse to run. Android only lets you switch the permission off yourself.",
+        "With “Display over other apps” on, these can make Google Pay refuse to run. Tap a row and find the app in the list to turn it off.",
     ) { close ->
         Panel(Modifier.padding(horizontal = Space.gutter)) {
             Column {
@@ -443,7 +443,7 @@ fun OverlaySheet(apps: List<GpayFix.AppItem>, onDismiss: () -> Unit) {
                     ListRow(
                         app.label, subtitle = app.pkg,
                         leading = { AppAvatar(app.pkg, 40.dp) },
-                        trailing = { Pill("Turn off", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer) },
+                        trailing = { Pill("Open list", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer) },
                         onClick = { runCatching { ctx.startActivity(OverlayApps.settingsIntent(app.pkg)) } },
                     )
                 }
