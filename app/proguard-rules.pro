@@ -13,6 +13,5 @@
 -allowaccessmodification
 -repackageclasses ''
 
-# No stack-trace line info / source names needed (shrinks dex). Keep if you want readable crashes:
-#   -keepattributes SourceFile,LineNumberTable
--renamesourcefileattribute ''
+# Keep source file and line numbers so release stack traces can be retraced with mapping.txt.
+-keepattributes SourceFile,LineNumberTable
