@@ -17,9 +17,8 @@ import android.widget.Toast
  * Short "it worked" confirmations shown when a selected app opens (accessibility is off) or closes
  * (accessibility is back).
  *
- * Two delivery paths, because neither is dependable on its own across phones: a heads-up banner (some
- * makers hide floating banners for background apps by default) and a plain Toast (always allowed from
- * the background, but just one line). The default shows both.
+ * Delivers at most ONE alert per event: tries the heads-up notification banner first, and falls back
+ * to a plain Toast only when the banner cannot be shown (or when toast-only is configured).
  */
 object Alerts {
     const val CH = "events"
@@ -29,6 +28,14 @@ object Alerts {
     private fun notificationsAllowed(ctx: Context, nm: NotificationManager?): Boolean =
         nm != null && nm.areNotificationsEnabled() &&
             (Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+
+    private fun channelEnabled(nm: NotificationManager): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            nm.getNotificationChannel(CH)?.importance != NotificationManager.IMPORTANCE_NONE
+
+    /** Pure decision helper: whether to show banner vs toast for [style] and banner availability. */
+    internal fun shouldUseBanner(style: Int, bannerPossible: Boolean): Boolean =
+        style != 2 && bannerPossible
 
     private fun ensureChannel(nm: NotificationManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -46,23 +53,25 @@ object Alerts {
         val app = ctx.applicationContext
         val style = GpayFix.alertStyle(app)
         val nm = app.getSystemService(NotificationManager::class.java)
-        val canBanner = notificationsAllowed(app, nm)
-        // Toast when asked for, and ALWAYS when a banner isn't possible, so something is shown.
-        if (style != 1 || !canBanner) toast(app, "$title — $text")
-        if (style != 2 && canBanner && nm != null) {
+        var bannerPosted = false
+        if (style != 2 && notificationsAllowed(app, nm) && nm != null) {
             ensureChannel(nm)
-            val n = Notification.Builder(app, CH)
-                .setSmallIcon(if (good) R.drawable.ic_stat_shield else R.drawable.ic_stat_sync)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setColor(if (good) 0xFF1B6B45.toInt() else 0xFFB3261E.toInt())
-                .setCategory(Notification.CATEGORY_STATUS)
-                .setShowWhen(false)
-                .setAutoCancel(true)
-                .setTimeoutAfter(3500)
-                .build()
-            runCatching { nm.notify(NID, n) }
+            if (shouldUseBanner(style, channelEnabled(nm))) {
+                val n = Notification.Builder(app, CH)
+                    .setSmallIcon(if (good) R.drawable.ic_stat_shield else R.drawable.ic_stat_sync)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setColor(if (good) 0xFF1B6B45.toInt() else 0xFFB3261E.toInt())
+                    .setCategory(Notification.CATEGORY_STATUS)
+                    .setShowWhen(false)
+                    .setAutoCancel(true)
+                    .setTimeoutAfter(3500)
+                    .build()
+                bannerPosted = runCatching { nm.notify(NID, n) }.isSuccess
+            }
         }
+        // Only fall back to toast if the notification banner was not posted.
+        if (!bannerPosted) toast(app, "$title — $text")
     }
 
     /** Something needs the user: stays until tapped, and tapping opens the app (which may restart the service). */

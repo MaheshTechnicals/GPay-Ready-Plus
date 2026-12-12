@@ -457,7 +457,8 @@ fun A11yAuditSheet(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Uni
     val svcs = remember(version) { A11yAudit.services(ctx) }
     var keepVersion by remember { mutableStateOf(0) }
     val keep = remember(keepVersion) { GpayFix.keepSet(ctx) }
-    val controlOn = svcs.count { it.enabled && it.tier == A11yAudit.Tier.CONTROL && it.component.lowercase() !in keep }
+    val controlOn = svcs.count { it.enabled && it.tier == A11yAudit.Tier.CONTROL && GpayFix.canonicalComponent(it.component) !in keep }
+    val keptControlOn = svcs.count { it.enabled && it.tier == A11yAudit.Tier.CONTROL && GpayFix.canonicalComponent(it.component) in keep }
 
     fun tierContainer(t: A11yAudit.Tier) = when (t) {
         A11yAudit.Tier.CONTROL -> s.badContainer; A11yAudit.Tier.READ -> s.warnContainer; A11yAudit.Tier.MINIMAL -> s.okContainer
@@ -475,29 +476,46 @@ fun A11yAuditSheet(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Uni
     AppSheet(onDismiss, "Accessibility check", "Google Pay only objects to services that can control or capture the screen.") { close ->
         Column(Modifier.padding(horizontal = Space.gutter), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             // Summary
-            val allClear = controlOn == 0
+            val allClear = controlOn == 0 && keptControlOn == 0
+            val sumContainer = when {
+                controlOn > 0 -> s.badContainer
+                keptControlOn > 0 -> s.warnContainer
+                else -> s.okContainer
+            }
+            val sumOnContainer = when {
+                controlOn > 0 -> s.onBadContainer
+                keptControlOn > 0 -> s.onWarnContainer
+                else -> s.onOkContainer
+            }
             Surface(
                 shape = MaterialTheme.shapes.large,
-                color = if (allClear) s.okContainer else s.badContainer,
+                color = sumContainer,
                 modifier = Modifier.fillMaxWidth().animateContentSize(),
             ) {
                 Row(Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         if (allClear) Icons.Filled.Check else Icons.Filled.Warning, null,
-                        tint = if (allClear) s.onOkContainer else s.onBadContainer, modifier = Modifier.size(24.dp),
+                        tint = sumOnContainer, modifier = Modifier.size(24.dp),
                     )
                     Spacer(Modifier.width(Space.md))
                     Column {
                         Text(
-                            if (allClear) "Nothing here will block payments" else "$controlOn enabled service${if (controlOn > 1) "s" else ""} can block GPay",
+                            when {
+                                controlOn > 0 -> "$controlOn enabled service${if (controlOn > 1) "s" else ""} can block GPay"
+                                keptControlOn > 0 -> "$keptControlOn kept service${if (keptControlOn > 1) "s" else ""} can still block GPay"
+                                else -> "Nothing here will block payments"
+                            },
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (allClear) s.onOkContainer else s.onBadContainer,
+                            color = sumOnContainer,
                         )
                         Text(
-                            if (allClear) "Reboot once if you just turned something off."
-                            else "Turn them off, then restart the phone to clear the block.",
+                            when {
+                                controlOn > 0 -> "Turn them off, then restart the phone to clear the block."
+                                keptControlOn > 0 -> "Marked “Stays on” — tap a row below to let the app turn it off."
+                                else -> "Reboot once if you just turned something off."
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (allClear) s.onOkContainer else s.onBadContainer,
+                            color = sumOnContainer,
                         )
                     }
                 }
@@ -520,7 +538,7 @@ fun A11yAuditSheet(granted: Boolean, onChanged: () -> Unit, onDismiss: () -> Uni
                 Panel {
                     Column {
                         svcs.forEachIndexed { idx, sv ->
-                            val kept = sv.component.lowercase() in keep
+                            val kept = GpayFix.canonicalComponent(sv.component) in keep
                             ListRow(
                                 sv.label,
                                 onClick = {

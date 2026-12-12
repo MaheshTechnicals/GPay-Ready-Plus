@@ -1,12 +1,15 @@
 package com.gpayreadyplus
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.ActivityManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.util.Log
+import android.view.accessibility.AccessibilityManager
 
 /**
  * The whole fix, in one object. Google Pay India started blocking payments when any accessibility
@@ -164,20 +167,46 @@ object GpayFix {
         ctx.checkCallingOrSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) ==
             PackageManager.PERMISSION_GRANTED
 
-    /** Accessibility counts as "on" only while a service the user has NOT chosen to keep is enabled. */
+    /** Normalize `pkg/.Cls` and `pkg/pkg.Cls` to lowercase `pkg/pkg.cls` for consistent matching. */
+    fun canonicalComponent(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        val slash = trimmed.indexOf('/')
+        if (slash <= 0 || slash == trimmed.lastIndex) return trimmed.lowercase()
+        val pkg = trimmed.substring(0, slash)
+        val cls = trimmed.substring(slash + 1)
+        val fullCls = if (cls.startsWith(".")) "$pkg$cls" else cls
+        return "$pkg/$fullCls".lowercase()
+    }
+
+    /** Accessibility counts as "on" while any service the user has NOT chosen to keep is enabled. */
     fun accessibilityOn(ctx: Context): Boolean {
         val keep = keepSet(ctx)
-        return Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty()
-            .split(":").any { it.isNotBlank() && it.lowercase() !in keep }
+        val rawOn = Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty()
+            .split(":").any { it.isNotBlank() && canonicalComponent(it) !in keep }
+        if (rawOn) return true
+        return hasLiveNonKeptService(ctx, keep)
     }
+
+    private fun hasLiveNonKeptService(ctx: Context, keep: Set<String>): Boolean = runCatching {
+        val am = ctx.getSystemService(AccessibilityManager::class.java) ?: return false
+        am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any { info ->
+            val si = info.resolveInfo?.serviceInfo ?: return@any false
+            val comp = canonicalComponent(ComponentName(si.packageName, si.name).flattenToString())
+            comp !in keep
+        }
+    }.getOrDefault(false)
 
     // --- services the user wants to stay ON while paying (e.g. a gesture-navigation app) ---
     private const val KEY_KEEP = "keep_on"
     fun keepSet(ctx: Context): Set<String> =
-        prefs(ctx).getString(KEY_KEEP, "").orEmpty().split(":").filter { it.isNotBlank() }.map { it.lowercase() }.toSet()
+        prefs(ctx).getString(KEY_KEEP, "").orEmpty()
+            .split(":").map { canonicalComponent(it) }.filter { it.isNotBlank() }.toSet()
     fun setKept(ctx: Context, component: String, on: Boolean) {
+        val norm = canonicalComponent(component)
+        if (norm.isBlank()) return
         val next = keepSet(ctx).toMutableSet()
-        if (on) next.add(component.lowercase()) else next.remove(component.lowercase())
+        if (on) next.add(norm) else next.remove(norm)
         prefs(ctx).edit().putString(KEY_KEEP, next.joinToString(":")).apply()
     }
 
@@ -185,12 +214,25 @@ object GpayFix {
         runCatching { Settings.Global.getInt(ctx.contentResolver, DEV, 0) == 1 }.getOrDefault(false)
     fun usbDebugOn(ctx: Context): Boolean =
         runCatching { Settings.Global.getInt(ctx.contentResolver, ADB, 0) == 1 }.getOrDefault(false)
+    fun wirelessDebugOn(ctx: Context): Boolean =
+        runCatching { Settings.Global.getInt(ctx.contentResolver, ADB_WIFI, 0) == 1 }.getOrDefault(false)
 
-    /** The three things banking apps dislike; [ready] = all three OFF. */
-    data class PayState(val a11yOn: Boolean, val devOn: Boolean, val usbOn: Boolean) {
-        val ready: Boolean get() = !a11yOn && !devOn && !usbOn
+    /** The things banking apps dislike; [ready] = all OFF. */
+    data class PayState(
+        val a11yOn: Boolean,
+        val devOn: Boolean,
+        val usbOn: Boolean,
+        val wirelessOn: Boolean = false,
+    ) {
+        val ready: Boolean get() = !a11yOn && !devOn && !usbOn && !wirelessOn
+        fun activeLabels(): List<String> = listOfNotNull(
+            "Accessibility".takeIf { a11yOn },
+            "Developer options".takeIf { devOn },
+            "USB debugging".takeIf { usbOn },
+            "Wireless debugging".takeIf { wirelessOn },
+        )
     }
-    fun payState(ctx: Context) = PayState(accessibilityOn(ctx), devOptionsOn(ctx), usbDebugOn(ctx))
+    fun payState(ctx: Context) = PayState(accessibilityOn(ctx), devOptionsOn(ctx), usbDebugOn(ctx), wirelessDebugOn(ctx))
 
     /** App-Info screen for a package — used for a REAL "Force stop" (flushes the cached block that the
      *  no-root [killBackground] cannot), e.g. Play Services when Google Pay is stuck in a blocked state. */
@@ -215,8 +257,8 @@ object GpayFix {
     private fun clearFix(ctx: Context) = prefs(ctx).edit().remove(KEY_FIX_AT).remove(KEY_FIX_PKG).apply()
 
     /** Union of two colon-separated service lists, keeping order and dropping blanks/duplicates. */
-    private fun mergeServices(a: String, b: String): String =
-        (a.split(":") + b.split(":")).filter { it.isNotBlank() }.distinct().joinToString(":")
+    internal fun mergeServices(a: String, b: String): String =
+        (a.split(":") + b.split(":")).filter { it.isNotBlank() }.distinctBy { canonicalComponent(it) }.joinToString(":")
 
     /** Save the currently-enabled accessibility services, then turn them all OFF.
      *  [merge] = a fix is already pending: some automation apps re-enable themselves the instant they are
@@ -230,16 +272,17 @@ object GpayFix {
         }
         // Everything goes off except the services the user chose to keep on.
         val keep = keepSet(ctx)
-        val kept = cur.split(":").filter { it.isNotBlank() && it.lowercase() in keep }
-        Settings.Secure.putString(ctx.contentResolver, ENABLED_A11Y, kept.joinToString(":"))
-        Settings.Secure.putInt(ctx.contentResolver, A11Y_ENABLED, if (kept.isEmpty()) 0 else 1)
-        Log.i(TAG, "accessibility OFF @ ${System.currentTimeMillis()}")
-        true
+        val kept = cur.split(":").filter { it.isNotBlank() && canonicalComponent(it) in keep }
+        val okStr = Settings.Secure.putString(ctx.contentResolver, ENABLED_A11Y, kept.joinToString(":"))
+        val okInt = Settings.Secure.putInt(ctx.contentResolver, A11Y_ENABLED, if (kept.isEmpty()) 0 else 1)
+        Log.i(TAG, "accessibility OFF @ ${System.currentTimeMillis()} (ok=$okStr/$okInt)")
+        okStr && okInt
     }.getOrDefault(false)
 
-    /** Snapshot the currently-enabled services whenever they're ON, so restore always has a fresh,
-     *  correct set — even if accessibility happened to be off the last time the fix ran. */
+    /** Snapshot the currently-enabled services whenever non-kept services are ON, so restore always
+     *  has a fresh, correct set — without overwriting saved services with only kept ones after reboot. */
     fun rememberIfOn(ctx: Context) {
+        if (!accessibilityOn(ctx)) return
         val cur = Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty()
         if (cur.isBlank()) return
         val saved = prefs(ctx).getString(KEY_SAVED, "").orEmpty()
@@ -300,13 +343,14 @@ object GpayFix {
         disableAccessibility(ctx, merge = pending)
         disableDevOptions(ctx, keepSaved = pending)
         markFix(ctx, pkg, keepTime = pending)
+        if (debugMode(ctx)) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} }
     }
 
     /** Restore everything the fix turned off (Developer Options + accessibility). Returns a11y count. */
     fun restoreAll(ctx: Context): Int {
         restoreDevOptions(ctx)
         val n = restoreAccessibility(ctx)
-        if (debugMode(ctx)) runCatching { DebugStatus.post(ctx) }
+        if (debugMode(ctx)) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} }
         return n
     }
 
@@ -338,16 +382,32 @@ object GpayFix {
     fun openTarget(ctx: Context) = openApp(ctx, primaryTarget(ctx))
 
     /** The full fix for ONE app: accessibility OFF + Developer Options / USB-debugging OFF → stop that
-     *  app + Play Services → open it. Used by the per-app home icon and Quick Settings tile. */
+     *  app + Play Services → wait briefly for AccessibilityManager to unbind → open it. */
     fun runFixFor(ctx: Context, pkg: String, open: Boolean = true) {
+        if (!isWriteGranted(ctx)) {
+            Alerts.attention(ctx, "Setup permission missing", "Grant WRITE_SECURE_SETTINGS over adb first.")
+            return
+        }
         disableForPay(ctx, pkg)
         // Entry points like the tile / Home icon never open the app's UI, so make sure the watcher that
         // does the restoring is alive (it can be killed by the OS or never started after an update).
-        if (autoEnabled(ctx) && hasUsageAccess(ctx)) runCatching { GpayWatchService.start(ctx) }
+        if (autoEnabled(ctx) && hasUsageAccess(ctx)) { try { GpayWatchService.start(ctx) } catch (_: Throwable) {} }
         killBackground(ctx, pkg)
         killBackground(ctx, GMS)
-        if (debugMode(ctx)) runCatching { DebugStatus.post(ctx) }
-        if (open) openApp(ctx, pkg)
+        if (open) {
+            awaitAccessibilityUnbound(ctx)
+            openApp(ctx, pkg)
+        }
+    }
+
+    /** AccessibilityManagerService updates via a ContentObserver; give it up to ~250ms to unbind
+     *  non-kept services before launching the payment app so its launch check doesn't race. */
+    private fun awaitAccessibilityUnbound(ctx: Context) {
+        val keep = keepSet(ctx)
+        repeat(10) {
+            if (!hasLiveNonKeptService(ctx, keep)) return
+            runCatching { Thread.sleep(25) }
+        }
     }
 
     /** The full fix for the primary app (the main action / generic tile). */
@@ -367,7 +427,7 @@ object GpayFix {
     // --- open / close confirmation alerts (on by default) ---
     fun alertsOn(ctx: Context): Boolean = prefs(ctx).getBoolean("alerts_on", true)
     fun setAlertsOn(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("alerts_on", on).apply()
-    /** How alerts are delivered: 0 = banner + toast (most reliable), 1 = banner only, 2 = toast only. */
+    /** How alerts are delivered: 0/1 = banner (falls back to toast if unavailable), 2 = toast only. */
     fun alertStyle(ctx: Context): Int = prefs(ctx).getInt("alert_style", 0)
     fun setAlertStyle(ctx: Context, v: Int) = prefs(ctx).edit().putInt("alert_style", v).apply()
 
@@ -377,10 +437,18 @@ object GpayFix {
 
     fun hasUsageAccess(ctx: Context): Boolean = runCatching {
         val ops = ctx.getSystemService(android.app.AppOpsManager::class.java) ?: return false
-        val mode = ops.unsafeCheckOpNoThrow(
-            android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
-            android.os.Process.myUid(), ctx.packageName,
-        )
+        val mode = if (android.os.Build.VERSION.SDK_INT >= 29) {
+            ops.unsafeCheckOpNoThrow(
+                android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+                android.os.Process.myUid(), ctx.packageName,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            ops.checkOpNoThrow(
+                android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+                android.os.Process.myUid(), ctx.packageName,
+            )
+        }
         mode == android.app.AppOpsManager.MODE_ALLOWED
     }.getOrDefault(false)
 

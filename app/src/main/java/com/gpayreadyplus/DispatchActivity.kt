@@ -1,6 +1,7 @@
 package com.gpayreadyplus
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 
 /**
@@ -14,8 +15,18 @@ import android.os.Bundle
 class DispatchActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!GpayFix.isWriteGranted(this)) {
+            Alerts.attention(this, "Finish one-time setup first", "Grant WRITE_SECURE_SETTINGS over adb before opening payment apps.")
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            finish()
+            return
+        }
         val pkg = intent?.getStringExtra(EXTRA_PKG)
-        if (!pkg.isNullOrBlank()) GpayFix.runFixFor(this, pkg) else GpayFix.runFix(this)
+        when {
+            pkg.isNullOrBlank() -> GpayFix.runFix(this)
+            GpayFix.isTarget(this, pkg) -> GpayFix.runFixFor(this, pkg)
+            else -> Alerts.show(this, "App not in list", "${GpayFix.labelFor(this, pkg)} is not a selected target", false)
+        }
         finish()
     }
 

@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Revive the automation if it's enabled but not running (killed by reinstall / low memory).
         if (GpayFix.autoEnabled(this) && GpayFix.hasUsageAccess(this)) {
-            runCatching { GpayWatchService.start(this) }
+            try { GpayWatchService.start(this) } catch (_: Throwable) {}
         }
         setContent { GPayTheme { Root() } }
     }
@@ -201,6 +201,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     val pay = remember(tick) { GpayFix.payState(ctx) }
     val targets = remember(tick) { GpayFix.targetPackages(ctx).filter { GpayFix.isInstalled(ctx, it) } }
     val controlCount = remember(tick) { A11yAudit.controllingCount(ctx) }
+    val keptControlCount = remember(tick) { A11yAudit.keptControllingCount(ctx) }
 
     fun enableAuto(): Boolean {
         if (!GpayFix.hasUsageAccess(ctx)) {
@@ -224,7 +225,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                 tick++
                 // Overlay permissions change in another screen; look again every ~16s.
                 if (tick % 8 == 0) overlayVersion++
-                if (GpayFix.debugMode(ctx)) runCatching { DebugStatus.post(ctx) }
+                if (GpayFix.debugMode(ctx)) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} }
                 // Back from the Usage Access screen with the permission granted → finish turning Auto on.
                 if (pendingAuto && GpayFix.hasUsageAccess(ctx)) {
                     if (enableAuto()) notify.show("Auto restore is on", NoteKind.Success)
@@ -278,7 +279,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
 
     // ---- sections ----
     val statusSection: @Composable () -> Unit = {
-        Reveal(0) { StatusHero(granted, pay, onSetup = { showSetup = true }, onRestart = { showRestart = true }) }
+        Reveal(0) { StatusHero(granted, pay, keptControlCount, onSetup = { showSetup = true }, onRestart = { showRestart = true }) }
     }
 
     val appsSection: @Composable () -> Unit = {
@@ -307,7 +308,12 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                                                 notify.show("${GpayFix.labelFor(ctx, pkg)} isn't installed", NoteKind.Warning)
                                             else -> {
                                                 GpayFix.runFixFor(ctx, pkg)
-                                                if (!autoOn) notify.show("Switched off. Turn on Auto restore to bring it back.", NoteKind.Info)
+                                                val st = GpayFix.payState(ctx)
+                                                when {
+                                                    !st.ready -> notify.show("Still on: ${st.activeLabels().joinToString(" · ")}", NoteKind.Warning)
+                                                    A11yAudit.keptControllingCount(ctx) > 0 -> notify.show("A kept blocking service is still on — GPay may block", NoteKind.Warning)
+                                                    !autoOn -> notify.show("Switched off. Turn on Auto restore to bring it back.", NoteKind.Info)
+                                                }
                                             }
                                         }
                                         tick++
@@ -421,19 +427,27 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                 SectionHeader("Check your phone")
                 val s = MaterialTheme.status
                 Panel {
+                    val auditIssues = controlCount + keptControlCount
                     ListRow(
                         "Accessibility check",
-                        subtitle = "See which services Google Pay blocks",
+                        subtitle = when {
+                            controlCount > 0 -> "See which services Google Pay blocks"
+                            keptControlCount > 0 -> "$keptControlCount kept service${if (keptControlCount > 1) "s" else ""} can block Google Pay"
+                            else -> "See which services Google Pay blocks"
+                        },
                         leading = {
                             GlyphTile(
-                                if (controlCount > 0) Icons.Filled.Warning else Icons.Filled.Check,
-                                container = if (controlCount > 0) s.warnContainer else s.okContainer,
-                                tint = if (controlCount > 0) s.onWarnContainer else s.onOkContainer,
+                                if (auditIssues > 0) Icons.Filled.Warning else Icons.Filled.Check,
+                                container = if (auditIssues > 0) s.warnContainer else s.okContainer,
+                                tint = if (auditIssues > 0) s.onWarnContainer else s.onOkContainer,
                             )
                         },
                         trailing = {
-                            if (controlCount > 0) Pill("$controlCount block", s.badContainer, s.onBadContainer)
-                            else Pill("All clear", s.okContainer, s.onOkContainer)
+                            when {
+                                controlCount > 0 -> Pill("$controlCount block", s.badContainer, s.onBadContainer)
+                                keptControlCount > 0 -> Pill("$keptControlCount kept", s.warnContainer, s.onWarnContainer)
+                                else -> Pill("All clear", s.okContainer, s.onOkContainer)
+                            }
                         },
                         onClick = { showAudit = true },
                     )
@@ -589,7 +603,7 @@ private fun Chevron() {
 private enum class Readiness { NeedsSetup, NotReady, Ready }
 
 @Composable
-private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> Unit, onRestart: () -> Unit) {
+private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, keptControlCount: Int, onSetup: () -> Unit, onRestart: () -> Unit) {
     val s = MaterialTheme.status
     val state = when {
         !granted -> Readiness.NeedsSetup
@@ -631,10 +645,8 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> U
                         )
                         Text(
                             when (st) {
-                                Readiness.Ready -> "Accessibility, Developer options and USB debugging are off."
-                                Readiness.NotReady -> "Still on: " + listOfNotNull(
-                                    "Accessibility".takeIf { pay.a11yOn }, "Developer options".takeIf { pay.devOn }, "USB debugging".takeIf { pay.usbOn },
-                                ).joinToString(" · ")
+                                Readiness.Ready -> "Accessibility, Developer options and debugging are off."
+                                Readiness.NotReady -> "Still on: " + pay.activeLabels().joinToString(" · ")
                                 Readiness.NeedsSetup -> "Grant one permission over adb so the app can switch things off."
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -645,16 +657,23 @@ private fun StatusHero(granted: Boolean, pay: GpayFix.PayState, onSetup: () -> U
 
             if (granted) {
                 val bigText = LocalConfiguration.current.fontScale > 1.3f
+                val debugOn = pay.usbOn || pay.wirelessOn
                 if (bigText) {
                     Column(verticalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
                         StateChip("Accessibility", pay.a11yOn, Modifier.fillMaxWidth())
                         StateChip("Dev options", pay.devOn, Modifier.fillMaxWidth())
-                        StateChip("USB debug", pay.usbOn, Modifier.fillMaxWidth())
+                        StateChip("USB debug", debugOn, Modifier.fillMaxWidth())
                     }
                 } else Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
                     StateChip("Accessibility", pay.a11yOn, Modifier.weight(1f))
                     StateChip("Dev options", pay.devOn, Modifier.weight(1f))
-                    StateChip("USB debug", pay.usbOn, Modifier.weight(1f))
+                    StateChip("USB debug", debugOn, Modifier.weight(1f))
+                }
+                if (state == Readiness.Ready && keptControlCount > 0) {
+                    Text(
+                        "$keptControlCount blocking service${if (keptControlCount > 1) "s" else ""} marked “Stays on” — Google Pay may still block.",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
                 // The one thing the three chips can't show: Google Pay may still remember an earlier block.
                 if (state == Readiness.Ready) {
@@ -869,5 +888,5 @@ private fun openChannelSettings(ctx: android.content.Context) {
         .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
         .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, "gpay_auto")
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { ctx.startActivity(i) }
+    try { ctx.startActivity(i) } catch (_: Throwable) {}
 }

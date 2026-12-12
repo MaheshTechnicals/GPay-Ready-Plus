@@ -57,48 +57,69 @@ object A11yAudit {
         Settings.Secure.getString(ctx.contentResolver, KEY).orEmpty()
             .split(":").filter { it.isNotBlank() }
 
+    /** Canonical lowercase keys for all enabled services (both Secure setting and live AccessibilityManager). */
+    private fun enabledKeys(ctx: Context, am: AccessibilityManager): Set<String> {
+        val keys = enabledSet(ctx).mapTo(mutableSetOf()) { GpayFix.canonicalComponent(it) }
+        try {
+            am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).forEach { info ->
+                val si = info.resolveInfo?.serviceInfo ?: return@forEach
+                keys.add(GpayFix.canonicalComponent(ComponentName(si.packageName, si.name).flattenToString()))
+            }
+        } catch (_: Throwable) {}
+        return keys
+    }
+
     /** Every installed accessibility service (enabled + available), classified, enabled ones first. */
     fun services(ctx: Context): List<Svc> = runCatching {
         val am = ctx.getSystemService(AccessibilityManager::class.java) ?: return emptyList()
-        val on = enabledSet(ctx).map { it.lowercase() }.toSet()
+        val on = enabledKeys(ctx, am)
         am.installedAccessibilityServiceList.mapNotNull { info ->
             val si = info.resolveInfo?.serviceInfo ?: return@mapNotNull null
             val comp = ComponentName(si.packageName, si.name).flattenToString()
             val label = runCatching { info.resolveInfo.loadLabel(ctx.packageManager).toString() }
                 .getOrDefault(si.packageName)
-            Svc(comp, label, si.packageName, info.capabilities, comp.lowercase() in on)
+            Svc(comp, label, si.packageName, info.capabilities, GpayFix.canonicalComponent(comp) in on)
         }.sortedWith(compareByDescending<Svc> { it.enabled }.thenBy { it.tier.ordinal }.thenBy { it.label.lowercase() })
     }.getOrDefault(emptyList())
 
     /** Turn one service on/off by rewriting the enabled-services subset (needs WRITE_SECURE_SETTINGS). */
     fun setEnabled(ctx: Context, component: String, on: Boolean): Boolean = runCatching {
+        val target = GpayFix.canonicalComponent(component)
         val set = enabledSet(ctx).toMutableList()
-        val present = set.any { it.equals(component, true) }
+        val present = set.any { GpayFix.canonicalComponent(it) == target }
         if (on && !present) set.add(component)
-        if (!on) set.removeAll { it.equals(component, true) }
-        Settings.Secure.putString(ctx.contentResolver, KEY, set.joinToString(":"))
-        Settings.Secure.putInt(ctx.contentResolver, ENABLED, if (set.isEmpty()) 0 else 1)
-        true
+        if (!on) set.removeAll { GpayFix.canonicalComponent(it) == target }
+        val okStr = Settings.Secure.putString(ctx.contentResolver, KEY, set.joinToString(":"))
+        val okInt = Settings.Secure.putInt(ctx.contentResolver, ENABLED, if (set.isEmpty()) 0 else 1)
+        okStr && okInt
     }.getOrDefault(false)
 
     /** Turn OFF every currently-enabled CONTROL-tier service; returns how many were turned off. */
     fun disableControlling(ctx: Context): Int {
         val keep = GpayFix.keepSet(ctx)
-        val control = services(ctx).filter { it.enabled && it.tier == Tier.CONTROL && it.component.lowercase() !in keep }
+        val control = services(ctx).filter {
+            it.enabled && it.tier == Tier.CONTROL && GpayFix.canonicalComponent(it.component) !in keep
+        }
         control.forEach { setEnabled(ctx, it.component, false) }
         return control.size
     }
 
     /** Cheap count for the home screen (polled every couple of seconds): no label loading. */
-    fun controllingCount(ctx: Context): Int = runCatching {
+    fun controllingCount(ctx: Context): Int = countControlling(ctx, includeKept = false)
+
+    /** Enabled CONTROL-tier services the user explicitly marked "Stays on" — these still block GPay. */
+    fun keptControllingCount(ctx: Context): Int =
+        countControlling(ctx, includeKept = true) - countControlling(ctx, includeKept = false)
+
+    private fun countControlling(ctx: Context, includeKept: Boolean): Int = runCatching {
         val am = ctx.getSystemService(AccessibilityManager::class.java) ?: return 0
-        val keep = GpayFix.keepSet(ctx)
-        val on = enabledSet(ctx).map { it.lowercase() }.filter { it !in keep }.toSet()
+        val keep = if (includeKept) emptySet() else GpayFix.keepSet(ctx)
+        val on = enabledKeys(ctx, am).filter { it !in keep }.toSet()
         if (on.isEmpty()) return 0
         am.installedAccessibilityServiceList.count { info ->
             val si = info.resolveInfo?.serviceInfo ?: return@count false
-            ComponentName(si.packageName, si.name).flattenToString().lowercase() in on &&
-                info.capabilities and CONTROL_MASK != 0
+            val comp = GpayFix.canonicalComponent(ComponentName(si.packageName, si.name).flattenToString())
+            comp in on && info.capabilities and CONTROL_MASK != 0
         }
     }.getOrDefault(0)
 }

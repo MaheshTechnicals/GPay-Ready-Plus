@@ -26,7 +26,7 @@ object DebugStatus {
     fun post(ctx: Context, ongoing: Boolean = true) {
         val s = GpayFix.payState(ctx)
         // The screen polls this every couple of seconds; only touch the notification when it changed.
-        val key = "${s.a11yOn}${s.devOn}${s.usbOn}$ongoing"
+        val key = "${s.a11yOn}${s.devOn}${s.usbOn}${s.wirelessOn}$ongoing"
         val now = System.currentTimeMillis()
         if (key == lastKey && now - lastAt < 60_000) return
         lastKey = key; lastAt = now
@@ -45,17 +45,18 @@ object DebugStatus {
                 },
             )
         }
-        val items = listOf(
-            Triple("Accessibility", s.a11yOn, "Accessibility"),
-            Triple("Developer options", s.devOn, "Developer options"),
-            Triple("USB debugging", s.usbOn, "USB debugging"),
-        )
+        val items = buildList {
+            add("Accessibility" to s.a11yOn)
+            add("Developer options" to s.devOn)
+            add("USB debugging" to s.usbOn)
+            if (s.wirelessOn) add("Wireless debugging" to true)
+        }
         val stillOn = items.filter { it.second }.map { it.first }
         val title = if (s.ready) "Ready to pay" else "Not ready to pay yet"
-        val short = if (s.ready) "Accessibility, developer options and USB debugging are off"
+        val short = if (s.ready) "Accessibility, developer options and debugging are off"
         else "Still on: " + stillOn.joinToString(", ")
         val inbox = Notification.InboxStyle().setBigContentTitle(title).also { st ->
-            items.forEach { (name, on, _) -> st.addLine(if (on) "\u25CF  $name is ON" else "\u2713  $name is off") }
+            items.forEach { (name, on) -> st.addLine(if (on) "\u25CF  $name is ON" else "\u2713  $name is off") }
         }
         val pi = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
