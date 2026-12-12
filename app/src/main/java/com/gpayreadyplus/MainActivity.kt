@@ -1028,8 +1028,13 @@ private fun pinToHome(ctx: Context, pkg: String, bmp: Bitmap?, notify: Notifier)
     val info = ShortcutInfo.Builder(ctx, "pin_$pkg")
         .setShortLabel(GpayFix.labelFor(ctx, pkg))
         .setIcon(icon).setIntent(target).build()
-    runCatching { sm.requestPinShortcut(info, null); notify.show("Added to Home screen", NoteKind.Success) }
-        .onFailure { notify.show("Couldn't add to Home screen", NoteKind.Warning) }
+    runCatching {
+        if (sm.requestPinShortcut(info, null)) {
+            notify.show("Confirm on your launcher", NoteKind.Info)
+        } else {
+            notify.show("Couldn't add to Home screen", NoteKind.Warning)
+        }
+    }.onFailure { notify.show("Couldn't add to Home screen", NoteKind.Warning) }
 }
 
 /** Opens Android's own settings page for the background notification so it can be switched off there. */
