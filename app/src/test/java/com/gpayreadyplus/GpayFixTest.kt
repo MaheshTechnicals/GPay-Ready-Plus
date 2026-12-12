@@ -416,4 +416,11 @@ class GpayFixTest {
             lastTargetAt = 1_000L, now = 200_000L,
         ))
     }
+
+    @Test fun duplicateForegroundEventsFromLookbackAreSkipped() {
+        assertFalse(GpayWatchService.isNewForegroundEvent(1000L, "com.gpay", 1000L, "com.gpay"))
+        assertFalse(GpayWatchService.isNewForegroundEvent(900L, "com.other", 1000L, "com.gpay"))
+        assertTrue(GpayWatchService.isNewForegroundEvent(1000L, "com.other", 1000L, "com.gpay"))
+        assertTrue(GpayWatchService.isNewForegroundEvent(1001L, "com.gpay", 1000L, "com.gpay"))
+    }
 }

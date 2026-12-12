@@ -55,6 +55,8 @@ class GpayWatchService : Service() {
     private var pendingRestorePkg: String? = null
     private var pendingRestoreGen: Long = 0L
     private var restoreQueued = false
+    private var lastEventTimeMs = 0L
+    private var lastEventPkg: String? = null
 
     private fun cancelQueuedRestore() {
         if (::handler.isInitialized) handler.removeCallbacks(restoreTask)
@@ -182,8 +184,13 @@ class GpayWatchService : Service() {
             events.getNextEvent(e)
             @Suppress("DEPRECATION")
             if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                currentFg = e.packageName
-                if (seeded && GpayFix.isTarget(this, e.packageName)) sawTarget = e.packageName
+                val pkg = e.packageName
+                val ts = e.timeStamp
+                if (seeded && !isNewForegroundEvent(ts, pkg, lastEventTimeMs, lastEventPkg)) continue
+                lastEventTimeMs = ts
+                lastEventPkg = pkg
+                currentFg = pkg
+                if (seeded && GpayFix.isTarget(this, pkg)) sawTarget = pkg
             }
         }
         seeded = true
@@ -310,6 +317,13 @@ class GpayWatchService : Service() {
         private const val RESTORE_QUEUE_DELAY_MS = 1200L
         private const val RETRY_DELAY_MS = 10_000L
         private const val MAX_RETRIES = 5
+
+        internal fun isNewForegroundEvent(
+            eventTimeMs: Long,
+            eventPkg: String?,
+            lastTimeMs: Long,
+            lastPkg: String?,
+        ): Boolean = eventTimeMs > lastTimeMs || (eventTimeMs == lastTimeMs && eventPkg != lastPkg)
 
         internal data class RetryDecision(
             val nextRetries: Int,

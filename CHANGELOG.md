@@ -25,6 +25,8 @@ release needs a `## [x.y.z]` heading below.
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
 
 ### Fixed
+- **Duplicate open alerts**: deduplicated replayed foreground events from the 2-second `UsageEvents`
+  lookback window in `GpayWatchService`.
 - **Accessibility check switches**: treats the secure setting as the source of truth when granted,
   checks toggle write results, returns actual disabled counts, refreshes on resume, and removes
   disabled services from `saved_a11y` (clearing `a11y_owed` and the fix marker when empty).
