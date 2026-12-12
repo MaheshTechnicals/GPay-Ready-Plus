@@ -657,7 +657,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                         subtitle = "Send the app to a friend",
                         leading = { GlyphTile(Icons.Filled.Share) },
                         trailing = { Chevron() },
-                        onClick = { shareApk(ctx, notify) },
+                        onClick = { scope.launch { shareApk(ctx, notify) } },
                     )
                 }
             }
@@ -999,18 +999,47 @@ private fun addTileForApp(ctx: Context, pkg: String, slot: Int, spec: String, no
     }.onFailure { notify.show("Add the tile from the Quick Settings edit screen", NoteKind.Info) }
 }
 
-private fun shareApk(ctx: Context, notify: Notifier) {
-    runCatching {
-        val apk = File(ctx.applicationInfo.sourceDir)
-        val dest = File(ctx.cacheDir, "GPayReadyPlus.apk").also { apk.copyTo(it, overwrite = true) }
-        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", dest)
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "application/vnd.android.package-archive"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "GPay Ready Plus — pay without turning off your accessibility apps by hand. https://github.com/MaheshTechnicals/GPay-Ready-Plus")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+private const val RELEASES_URL = "https://github.com/MaheshTechnicals/GPay-Ready-Plus/releases/latest"
+
+internal fun abiDirsFromEntryNames(entryNames: Sequence<String>): Set<String> =
+    entryNames.mapNotNull { name ->
+        if (!name.startsWith("lib/")) null
+        else name.removePrefix("lib/").substringBefore('/', "").takeIf { it.isNotEmpty() }
+    }.toSet()
+
+internal fun isUniversalApk(abiDirs: Set<String>, hasSplits: Boolean): Boolean =
+    !hasSplits && abiDirs.size != 1
+
+private suspend fun shareApk(ctx: Context, notify: Notifier) {
+    val result = runCatching {
+        withContext(Dispatchers.IO) {
+            val info = ctx.applicationInfo
+            val apk = File(info.sourceDir)
+            val hasSplits = !info.splitSourceDirs.isNullOrEmpty()
+            val universal = !hasSplits && java.util.zip.ZipFile(apk).use { zip ->
+                isUniversalApk(abiDirsFromEntryNames(zip.entries().asSequence().map { it.name }), hasSplits = false)
+            }
+            if (!universal) {
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "GPay Ready Plus — pay without turning off your accessibility apps by hand. $RELEASES_URL")
+                }
+            } else {
+                val dest = File(ctx.cacheDir, "GPayReadyPlus.apk").also { apk.copyTo(it, overwrite = true) }
+                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", dest)
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "application/vnd.android.package-archive"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_TEXT, "GPay Ready Plus — pay without turning off your accessibility apps by hand. https://github.com/MaheshTechnicals/GPay-Ready-Plus")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
         }
-        ctx.startActivity(Intent.createChooser(send, "Share GPay Ready Plus").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    result.onSuccess { send ->
+        runCatching {
+            ctx.startActivity(Intent.createChooser(send, "Share GPay Ready Plus").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { notify.show("Couldn't share the app", NoteKind.Warning) }
     }.onFailure { notify.show("Couldn't share the app", NoteKind.Warning) }
 }
 

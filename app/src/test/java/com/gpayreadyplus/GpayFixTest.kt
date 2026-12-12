@@ -548,4 +548,20 @@ class GpayFixTest {
         val loaded = listOf(GpayFix.AppItem("com.gpay.app", "GPay"), GpayFix.AppItem("com.other.app", "Other"))
         assertEquals(listOf("com.gpay.app"), pruneUnavailablePicked(saved, loaded))
     }
+
+    @Test fun universalApkDetectionRejectsSingleAbiAndSplitInstalls() {
+        val singleAbi = abiDirsFromEntryNames(sequenceOf("classes.dex", "lib/arm64-v8a/libandroidx.graphics.path.so"))
+        val multiAbi = abiDirsFromEntryNames(
+            sequenceOf(
+                "lib/arm64-v8a/libandroidx.graphics.path.so",
+                "lib/armeabi-v7a/libandroidx.graphics.path.so",
+                "lib/x86/libandroidx.graphics.path.so",
+                "lib/x86_64/libandroidx.graphics.path.so",
+            )
+        )
+        assertFalse(isUniversalApk(singleAbi, hasSplits = false))
+        assertFalse(isUniversalApk(multiAbi, hasSplits = true))
+        assertTrue(isUniversalApk(multiAbi, hasSplits = false))
+        assertTrue(isUniversalApk(emptySet(), hasSplits = false))
+    }
 }
