@@ -47,6 +47,7 @@ class GpayWatchService : Service() {
      *  held, the "fix was left pending" fallback below must not undo that on purpose. */
     private var held = false
     private var retries = 0
+    private var gaveUp = false
     /** Already told the user about this visit to a target app (one alert per open, not per tick). */
     private var announced = false
     /** The first pass only learns what is in front now; it must not replay old visits as new ones. */
@@ -73,16 +74,30 @@ class GpayWatchService : Service() {
         when (res) {
             is GpayFix.RestoreResult.Restored -> {
                 retries = 0
+                gaveUp = false
                 if (res.count > 0) Alerts.show(app, "$name closed", "Accessibility is back on", true)
                 else Alerts.show(app, "$name closed", "Everything is back to normal", true)
             }
-            GpayFix.RestoreResult.Nothing -> retries = 0
+            GpayFix.RestoreResult.Nothing -> {
+                retries = 0
+                gaveUp = false
+            }
             GpayFix.RestoreResult.Failed -> {
-                Alerts.show(app, "Couldn't restore settings", "Setup permission may have been revoked", false)
-                if (++retries <= MAX_RETRIES) {
+                val decision = decideOnRestoreFailure(retries, System.currentTimeMillis())
+                retries = decision.nextRetries
+                gaveUp = decision.gaveUp
+                if (decision.shouldRetry) {
                     armed = true
-                    lastTargetAt = System.currentTimeMillis() + RETRY_DELAY_MS
-                } else retries = 0
+                    lastTargetAt = decision.nextLastTargetAt
+                    Alerts.show(app, "Couldn't restore settings", "Setup permission may have been revoked", false)
+                } else {
+                    armed = false
+                    Alerts.attention(
+                        app,
+                        "Couldn't restore settings",
+                        "Auto restore stopped retrying. Tap to open GPay Ready Plus.",
+                    )
+                }
             }
         }
     }
@@ -99,7 +114,7 @@ class GpayWatchService : Service() {
     /** True when the next few seconds matter: we're in a target app, about to restore, or a fix is pending. */
     private fun busy(): Boolean {
         val fg = currentFg
-        return armed || restoreQueued || (fg != null && GpayFix.isTarget(this, fg)) || GpayFix.fixActiveAt(applicationContext) != 0L
+        return !gaveUp && (armed || restoreQueued || (fg != null && GpayFix.isTarget(this, fg)) || GpayFix.fixActiveAt(applicationContext) != 0L)
     }
 
     /** No point polling while the screen is off — nothing can come to the foreground. Pause, and catch
@@ -177,6 +192,8 @@ class GpayWatchService : Service() {
             lastTarget = sawTarget
             armed = true
             held = false
+            gaveUp = false
+            retries = 0
             lastTargetAt = now
         }
 
@@ -191,6 +208,8 @@ class GpayWatchService : Service() {
             lastTarget = fg
             armed = true
             held = false
+            gaveUp = false
+            retries = 0
             if (!GpayFix.payState(applicationContext).ready) GpayFix.disableForPay(applicationContext, fg)
             announceOpen(fg)
             return
@@ -200,7 +219,7 @@ class GpayWatchService : Service() {
         if (sawTarget != null && !announced) announceOpen(sawTarget)
         announced = false
         val fixAt = GpayFix.fixActiveAt(applicationContext)
-        if (shouldQueueRestore(armed, fixAt, held, restoreQueued, lastTargetAt, now)) {
+        if (shouldQueueRestore(armed, fixAt, held, restoreQueued, gaveUp, lastTargetAt, now)) {
             val app = applicationContext
             val leaving = lastTarget ?: GpayFix.fixTarget(app)
             armed = false
@@ -292,15 +311,47 @@ class GpayWatchService : Service() {
         private const val RETRY_DELAY_MS = 10_000L
         private const val MAX_RETRIES = 5
 
+        internal data class RetryDecision(
+            val nextRetries: Int,
+            val shouldRetry: Boolean,
+            val gaveUp: Boolean,
+            val nextLastTargetAt: Long,
+        )
+
+        internal fun decideOnRestoreFailure(
+            currentRetries: Int,
+            now: Long,
+            maxRetries: Int = MAX_RETRIES,
+            retryDelayMs: Long = RETRY_DELAY_MS,
+        ): RetryDecision {
+            val next = currentRetries + 1
+            return if (next <= maxRetries) {
+                RetryDecision(
+                    nextRetries = next,
+                    shouldRetry = true,
+                    gaveUp = false,
+                    nextLastTargetAt = now + retryDelayMs,
+                )
+            } else {
+                RetryDecision(
+                    nextRetries = 0,
+                    shouldRetry = false,
+                    gaveUp = true,
+                    nextLastTargetAt = now,
+                )
+            }
+        }
+
         internal fun shouldQueueRestore(
             armed: Boolean,
             fixAt: Long,
             held: Boolean,
             restoreQueued: Boolean,
+            gaveUp: Boolean,
             lastTargetAt: Long,
             now: Long,
         ): Boolean {
-            if (restoreQueued) return false
+            if (gaveUp || restoreQueued) return false
             val sinceActive = maxOf(lastTargetAt, if (fixAt != 0L) fixAt else 0L)
             if (now - sinceActive < RESTORE_DELAY_MS) return false
             val stale = fixAt != 0L && !held && now - fixAt >= STALE_FIX_MS

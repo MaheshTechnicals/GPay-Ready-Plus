@@ -369,7 +369,7 @@ class GpayFixTest {
                 restoreCount++
                 fixAt = 0L // restore succeeds and clears fix_active_at
             }
-            if (GpayWatchService.shouldQueueRestore(armed, fixAt, held, restoreQueued, lastTargetAt, now)) {
+            if (GpayWatchService.shouldQueueRestore(armed, fixAt, held, restoreQueued, gaveUp = false, lastTargetAt, now)) {
                 armed = false
                 restoreQueued = true
                 scheduledAt = now + 1200L
@@ -382,5 +382,38 @@ class GpayFixTest {
     @Test fun disableForPayRequiresWriteSecureSettings() {
         assertTrue(GpayFix.canDisableForPay(writeGranted = true))
         assertFalse(GpayFix.canDisableForPay(writeGranted = false))
+    }
+
+    @Test fun gaveUpBlocksArmedAndStaleAfterMaxRetries() {
+        var retries = 0
+        var gaveUp = false
+        val now = 10_000L
+
+        // Retries 1..5 keep retrying.
+        repeat(5) {
+            val d = GpayWatchService.decideOnRestoreFailure(retries, now)
+            assertTrue(d.shouldRetry)
+            assertFalse(d.gaveUp)
+            retries = d.nextRetries
+            gaveUp = d.gaveUp
+        }
+        assertEquals(5, retries)
+
+        // Failure beyond MAX_RETRIES sets gaveUp = true and stops retrying.
+        val final = GpayWatchService.decideOnRestoreFailure(retries, now)
+        assertFalse(final.shouldRetry)
+        assertTrue(final.gaveUp)
+        assertEquals(0, final.nextRetries)
+        gaveUp = final.gaveUp
+
+        // gaveUp blocks both armed and stale paths.
+        assertFalse(GpayWatchService.shouldQueueRestore(
+            armed = true, fixAt = 0L, held = false, restoreQueued = false, gaveUp = gaveUp,
+            lastTargetAt = 0L, now = 200_000L,
+        ))
+        assertFalse(GpayWatchService.shouldQueueRestore(
+            armed = false, fixAt = 1_000L, held = false, restoreQueued = false, gaveUp = gaveUp,
+            lastTargetAt = 1_000L, now = 200_000L,
+        ))
     }
 }

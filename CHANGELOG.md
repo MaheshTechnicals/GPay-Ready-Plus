@@ -38,8 +38,8 @@ release needs a `## [x.y.z]` heading below.
   owed-state, disable, restore, and audit operations; `disableForPay` now exits early without
   touching prefs if `WRITE_SECURE_SETTINGS` is not granted.
 - **Restore result reporting**: restore now returns `Restored`, `Nothing`, or `Failed` (including
-  Developer options / debugging failures) so revoked permissions report failure and retry instead of
-  claiming "Everything is back to normal".
+  Developer options / debugging failures) so revoked permissions report failure and retry up to
+  5 times, then stop with a single attention alert until a target app is reopened.
 - Owed-state tracking (`a11y_owed` / `dev_owed`) so restore only re-enables accessibility services and
   Developer options / USB / Wireless debugging that the app itself turned off, never overwrites owed
   services or debugging flags across a reboot, merges with services turned on manually while paying, and
