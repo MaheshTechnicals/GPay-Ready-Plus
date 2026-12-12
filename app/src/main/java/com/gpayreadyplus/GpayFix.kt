@@ -377,6 +377,9 @@ object GpayFix {
         }
     }
 
+    internal fun shouldLaunchAfterFix(ready: Boolean, openRequested: Boolean): Boolean =
+        openRequested && ready
+
     internal fun isDispatchAuthorized(tokenExtra: String?, expectedToken: String, externalAllowed: Boolean): Boolean {
         if (externalAllowed) return true
         if (tokenExtra.isNullOrBlank() || expectedToken.isBlank()) return false
@@ -578,11 +581,12 @@ object GpayFix {
     fun openTarget(ctx: Context) = openApp(ctx, primaryTarget(ctx))
 
     /** The full fix for ONE app: accessibility OFF + Developer Options / USB-debugging OFF → stop that
-     *  app + Play Services → wait briefly for AccessibilityManager to unbind → open it. */
-    fun runFixFor(ctx: Context, pkg: String, open: Boolean = true) {
+     *  app + Play Services → wait up to ~500ms for AccessibilityManager to unbind → open only if ready.
+     *  If not ready, keeps owed state intact so restore still works and alerts what stayed on. */
+    fun runFixFor(ctx: Context, pkg: String, open: Boolean = true): Boolean {
         if (!isWriteGranted(ctx)) {
             Alerts.attention(ctx, "Setup permission missing", "Grant WRITE_SECURE_SETTINGS over adb first.")
-            return
+            return false
         }
         disableForPay(ctx, pkg)
         // Entry points like the tile / Home icon never open the app's UI, so make sure the watcher that
@@ -590,24 +594,29 @@ object GpayFix {
         if (autoEnabled(ctx) && hasUsageAccess(ctx)) { try { GpayWatchService.start(ctx) } catch (_: Throwable) {} }
         killBackground(ctx, pkg)
         killBackground(ctx, GMS)
-        if (open) {
-            awaitAccessibilityUnbound(ctx)
-            openApp(ctx, pkg)
+        awaitAccessibilityUnbound(ctx)
+        val st = payState(ctx)
+        if (!st.ready) {
+            val stillOn = st.activeLabels().joinToString(", ")
+            Alerts.show(ctx, "Could not turn everything off", "Still ON: $stillOn", false)
+            return false
         }
+        if (shouldLaunchAfterFix(st.ready, open)) openApp(ctx, pkg)
+        return true
     }
 
-    /** AccessibilityManagerService updates via a ContentObserver; give it up to ~250ms to unbind
-     *  non-kept services before launching the payment app so its launch check doesn't race. */
+    /** AccessibilityManagerService updates via a ContentObserver; give it up to ~500ms to unbind
+     *  non-kept services before checking readiness and launching the payment app. */
     private fun awaitAccessibilityUnbound(ctx: Context) {
         val keep = keepSet(ctx)
-        repeat(10) {
+        repeat(20) {
             if (!hasLiveNonKeptService(ctx, keep)) return
             runCatching { Thread.sleep(25) }
         }
     }
 
     /** The full fix for the primary app (the main action / generic tile). */
-    fun runFix(ctx: Context, open: Boolean = true) = runFixFor(ctx, primaryTarget(ctx), open)
+    fun runFix(ctx: Context, open: Boolean = true): Boolean = runFixFor(ctx, primaryTarget(ctx), open)
 
     // --- external automation guard (off by default) & per-install dispatch token ---
     fun externalAutomation(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_EXTERNAL_AUTO, false)

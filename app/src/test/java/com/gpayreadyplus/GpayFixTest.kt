@@ -238,4 +238,11 @@ class GpayFixTest {
             CreateShortcutActivity.decideShortcutCreation(own, own, externalAllowed = false),
         )
     }
+
+    @Test fun launchBlockedWhenFixNotReady() {
+        assertTrue(GpayFix.shouldLaunchAfterFix(ready = true, openRequested = true))
+        assertFalse(GpayFix.shouldLaunchAfterFix(ready = false, openRequested = true))
+        assertFalse(GpayFix.shouldLaunchAfterFix(ready = true, openRequested = false))
+        assertFalse(GpayFix.shouldLaunchAfterFix(ready = false, openRequested = false))
+    }
 }

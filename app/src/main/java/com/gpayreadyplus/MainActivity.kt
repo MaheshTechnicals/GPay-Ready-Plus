@@ -344,10 +344,13 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                                             ctx.packageManager.getLaunchIntentForPackage(pkg) == null ->
                                                 notify.show("${GpayFix.labelFor(ctx, pkg)} isn't installed", NoteKind.Warning)
                                             else -> {
-                                                GpayFix.runFixFor(ctx, pkg)
+                                                val ok = GpayFix.runFixFor(ctx, pkg)
                                                 val st = GpayFix.payState(ctx)
                                                 when {
-                                                    !st.ready -> notify.show("Still on: ${st.activeLabels().joinToString(" · ")}", NoteKind.Warning)
+                                                    !ok || !st.ready -> notify.show(
+                                                        "Still on: ${st.activeLabels().joinToString(" · ")} — ${GpayFix.labelFor(ctx, pkg)} not opened",
+                                                        NoteKind.Warning,
+                                                    )
                                                     A11yAudit.keptControllingCount(ctx) > 0 -> notify.show("A kept blocking service is still on — GPay may block", NoteKind.Warning)
                                                     !autoOn -> notify.show("Switched off. Turn on Auto restore to bring it back.", NoteKind.Info)
                                                 }

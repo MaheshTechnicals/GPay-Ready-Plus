@@ -31,10 +31,10 @@ class DispatchActivity : Activity() {
             return
         }
         val pkg = intent?.getStringExtra(EXTRA_PKG)
-        when {
+        val _ = when {
             pkg.isNullOrBlank() -> GpayFix.runFix(this)
             GpayFix.isTarget(this, pkg) -> GpayFix.runFixFor(this, pkg)
-            else -> Alerts.show(this, "App not in list", "${GpayFix.labelFor(this, pkg)} is not a selected target", false)
+            else -> { Alerts.show(this, "App not in list", "${GpayFix.labelFor(this, pkg)} is not a selected target", false); false }
         }
         finish()
     }
