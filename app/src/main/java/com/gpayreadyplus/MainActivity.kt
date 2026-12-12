@@ -129,19 +129,46 @@ import kotlinx.coroutines.delay
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+    private var externalBlockedNotice by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleNoticeIntent(intent)
         // Revive the automation if it's enabled but not running (killed by reinstall / low memory).
         if (GpayFix.autoEnabled(this) && GpayFix.hasUsageAccess(this)) {
             try { GpayWatchService.start(this) } catch (_: Throwable) {}
         }
-        setContent { GPayTheme { Root() } }
+        setContent {
+            GPayTheme {
+                Root(
+                    externalBlocked = externalBlockedNotice,
+                    onConsumeExternalBlocked = { externalBlockedNotice = false },
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNoticeIntent(intent)
+    }
+
+    private fun handleNoticeIntent(i: Intent?) {
+        if (i?.getBooleanExtra(EXTRA_EXTERNAL_BLOCKED, false) == true) {
+            externalBlockedNotice = true
+            i.removeExtra(EXTRA_EXTERNAL_BLOCKED)
+        }
+    }
+
+    companion object {
+        const val EXTRA_EXTERNAL_BLOCKED = "external_blocked"
     }
 }
 
 @Composable
-private fun Root() {
+private fun Root(externalBlocked: Boolean = false, onConsumeExternalBlocked: () -> Unit = {}) {
     val ctx = LocalContext.current
     val host = remember { SnackbarHostState() }
     val notifier = rememberNotifier(host)
@@ -149,6 +176,16 @@ private fun Root() {
 
     // Re-opened from the info button: back returns to the app instead of closing it.
     androidx.activity.compose.BackHandler(enabled = onboarding && GpayFix.onboarded(ctx)) { onboarding = false }
+
+    LaunchedEffect(externalBlocked) {
+        if (externalBlocked) {
+            notifier.show(
+                "External shortcut blocked. Turn on “Allow external automation” in Settings, or re-create the shortcut.",
+                NoteKind.Warning,
+            )
+            onConsumeExternalBlocked()
+        }
+    }
 
     CompositionLocalProvider(LocalNotifier provides notifier) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -178,6 +215,7 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
     var pendingAuto by rememberSaveable { mutableStateOf(false) }
     var debugOn by remember { mutableStateOf(GpayFix.debugMode(ctx)) }
     var alertsOn by remember { mutableStateOf(GpayFix.alertsOn(ctx)) }
+    var externalOn by remember { mutableStateOf(GpayFix.externalAutomation(ctx)) }
 
     var showPicker by remember { mutableStateOf(false) }
     var showOverlay by remember { mutableStateOf(false) }
@@ -215,7 +253,6 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
         return true
     }
 
-    LaunchedEffect(tick) { GpayFix.rememberIfOn(ctx) }
     // Keep the status live (it can change from the automation / tile / another app).
     // Only while the screen is actually visible — a stopped activity must not keep waking the CPU.
     val lifecycle = (ctx as androidx.activity.ComponentActivity).lifecycle
@@ -405,6 +442,13 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                         subtitle = "A quick card when a selected app opens with accessibility off, and when it comes back",
                         leading = { GlyphTile(Icons.Filled.Check) },
                         trailing = { AppSwitch(alertsOn, { on -> GpayFix.setAlertsOn(ctx, on); alertsOn = on }) },
+                    )
+                    RowDivider()
+                    ListRow(
+                        "Allow external automation",
+                        subtitle = "Let Tasker, MacroDroid or adb trigger the fix and restore",
+                        leading = { GlyphTile(Icons.Filled.Settings) },
+                        trailing = { AppSwitch(externalOn, { on -> GpayFix.setExternalAutomation(ctx, on); externalOn = on }) },
                     )
                     if (autoOn && !debugOn) {
                         RowDivider()
@@ -874,6 +918,7 @@ private fun pinToHome(ctx: Context, pkg: String, bmp: Bitmap?, notify: Notifier)
     val target = Intent(ctx, DispatchActivity::class.java)
         .setAction(Intent.ACTION_VIEW)
         .putExtra(DispatchActivity.EXTRA_PKG, pkg)
+        .putExtra(DispatchActivity.EXTRA_TOKEN, GpayFix.dispatchToken(ctx))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val info = ShortcutInfo.Builder(ctx, "pin_$pkg")
         .setShortLabel(GpayFix.labelFor(ctx, pkg))

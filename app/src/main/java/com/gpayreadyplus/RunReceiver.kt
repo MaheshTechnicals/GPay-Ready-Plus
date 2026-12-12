@@ -13,9 +13,10 @@ import android.content.Intent
  */
 class RunReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        when (intent?.action) {
-            ACTION_RESTORE -> GpayFix.restoreAll(context)
-            else -> GpayFix.runFix(context)
+        when (GpayFix.decideRunBroadcast(GpayFix.externalAutomation(context), intent?.action)) {
+            GpayFix.RunBroadcastAction.RUN -> GpayFix.runFix(context)
+            GpayFix.RunBroadcastAction.RESTORE -> GpayFix.restoreAll(context)
+            GpayFix.RunBroadcastAction.IGNORE -> Unit
         }
     }
 

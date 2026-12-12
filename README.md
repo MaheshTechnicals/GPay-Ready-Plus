@@ -126,8 +126,10 @@ an idle accessibility service. That can change, so treat it as "works today".
 
 ## Use it from MacroDroid, Tasker or a launcher
 
-- **MacroDroid:** Action → Launch Shortcut → **GPay Ready Plus**.
-- **Broadcast:**
+- **MacroDroid:** Action → Launch Shortcut → **GPay Ready Plus**. (If you created the shortcut on an older
+  version, re-create it once or enable **Allow external automation** in Settings.)
+- **Broadcast:** first turn on **Settings → Allow external automation** (off by default so other apps
+  cannot change your settings):
 
   ```bash
   adb shell am broadcast -n com.gpayreadyplus/.RunReceiver -a com.gpayreadyplus.RUN

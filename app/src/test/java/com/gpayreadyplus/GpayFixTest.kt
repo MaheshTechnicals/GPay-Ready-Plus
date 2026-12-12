@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Pure-JVM checks for component normalization, service merging, PayState readiness, and alert routing. */
+/** Pure-JVM checks for P0 state model, component normalization, security guards, and alert routing. */
 class GpayFixTest {
 
     @Test fun canonicalComponentExpandsShortFormAndLowercases() {
@@ -47,5 +47,195 @@ class GpayFixTest {
         assertFalse(Alerts.shouldUseBanner(style = 1, bannerPossible = false))
         assertFalse(Alerts.shouldUseBanner(style = 2, bannerPossible = true))
         assertFalse(Alerts.shouldUseBanner(style = 2, bannerPossible = false))
+    }
+
+    // --- P0-1 & P0-2: Accessibility owed-state model ---
+
+    @Test fun disableAccessibilitySavesOnlyNonKeptAndPreservesAcrossReboot() {
+        val keep = setOf("com.keep/com.keep.k")
+        val first = GpayFix.planDisableAccessibility(
+            currentRaw = "com.auto/.A:com.keep/.K",
+            keepSet = keep,
+            savedRaw = "",
+            a11yOwed = false,
+        )
+        assertFalse(first.nothingToDisable)
+        assertEquals("com.auto/.A", first.nextSaved)
+        assertTrue(first.nextOwed)
+        assertEquals("com.keep/.K", first.nextSetting)
+        assertEquals(1, first.nextEnabledFlag)
+
+        // After reboot, only kept K is enabled -> nothing to disable, saved A is NOT lost.
+        val second = GpayFix.planDisableAccessibility(
+            currentRaw = "com.keep/.K",
+            keepSet = keep,
+            savedRaw = first.nextSaved,
+            a11yOwed = first.nextOwed,
+        )
+        assertTrue(second.nothingToDisable)
+        assertEquals("com.auto/.A", second.nextSaved)
+        assertTrue(second.nextOwed)
+
+        // If service B re-enabled itself while A is owed -> merged into A:B.
+        val third = GpayFix.planDisableAccessibility(
+            currentRaw = "com.auto2/.B:com.keep/.K",
+            keepSet = keep,
+            savedRaw = first.nextSaved,
+            a11yOwed = first.nextOwed,
+        )
+        assertFalse(third.nothingToDisable)
+        assertEquals("com.auto/.A:com.auto2/.B", third.nextSaved)
+        assertTrue(third.nextOwed)
+        assertEquals("com.keep/.K", third.nextSetting)
+    }
+
+    @Test fun restoreAccessibilitySkipsWhenNotOwedAndMergesUserEnabledServices() {
+        val notOwed = GpayFix.planRestoreAccessibility(
+            currentRaw = "",
+            savedRaw = "com.old/.Svc",
+            a11yOwed = false,
+        )
+        assertFalse(notOwed.shouldRestore)
+        assertEquals(0, notOwed.restoredCount)
+
+        val owed = GpayFix.planRestoreAccessibility(
+            currentRaw = "com.keep/.K:com.manual/.M",
+            savedRaw = "com.auto/.A",
+            a11yOwed = true,
+        )
+        assertTrue(owed.shouldRestore)
+        assertEquals("com.keep/.K:com.manual/.M:com.auto/.A", owed.nextSetting)
+        assertEquals(1, owed.restoredCount)
+    }
+
+    // --- P0-1 & P0-3: Dev / ADB / Wireless ADB owed-state model ---
+
+    @Test fun disableDevOptionsResetsUnownedSavedAndPreservesOwedAcrossReboot() {
+        // Stale saved=1 when not owed and all current=0 -> resets saved to 0, remains not owed.
+        val stale = GpayFix.planDisableDevOptions(
+            curDev = 0, curAdb = 0, curWifi = 0,
+            savedDev = 1, savedAdb = 1, savedWifi = 0,
+            devOwed = false,
+        )
+        assertEquals(0, stale.nextSavedDev)
+        assertEquals(0, stale.nextSavedAdb)
+        assertEquals(0, stale.nextSavedWifi)
+        assertFalse(stale.nextOwed)
+        assertFalse(stale.anyCurrentlyOn)
+
+        // First disable when DEV=1, ADB=1 -> owes both.
+        val first = GpayFix.planDisableDevOptions(
+            curDev = 1, curAdb = 1, curWifi = 0,
+            savedDev = 0, savedAdb = 0, savedWifi = 0,
+            devOwed = false,
+        )
+        assertEquals(1, first.nextSavedDev)
+        assertEquals(1, first.nextSavedAdb)
+        assertEquals(0, first.nextSavedWifi)
+        assertTrue(first.nextOwed)
+        assertTrue(first.anyCurrentlyOn)
+
+        // After reboot, current values are 0 while devOwed=true -> saved 1s must NOT be overwritten.
+        val afterReboot = GpayFix.planDisableDevOptions(
+            curDev = 0, curAdb = 0, curWifi = 0,
+            savedDev = first.nextSavedDev, savedAdb = first.nextSavedAdb, savedWifi = first.nextSavedWifi,
+            devOwed = first.nextOwed,
+        )
+        assertEquals(1, afterReboot.nextSavedDev)
+        assertEquals(1, afterReboot.nextSavedAdb)
+        assertEquals(0, afterReboot.nextSavedWifi)
+        assertTrue(afterReboot.nextOwed)
+
+        // User turns wireless debugging on while owed -> merges WIFI=1 without dropping DEV/ADB.
+        val addWifi = GpayFix.planDisableDevOptions(
+            curDev = 0, curAdb = 0, curWifi = 1,
+            savedDev = afterReboot.nextSavedDev, savedAdb = afterReboot.nextSavedAdb, savedWifi = afterReboot.nextSavedWifi,
+            devOwed = afterReboot.nextOwed,
+        )
+        assertEquals(1, addWifi.nextSavedDev)
+        assertEquals(1, addWifi.nextSavedAdb)
+        assertEquals(1, addWifi.nextSavedWifi)
+        assertTrue(addWifi.nextOwed)
+    }
+
+    @Test fun oneTimeMigrationComputesOwedFlags() {
+        // Pending fix active -> both owed.
+        val pending = GpayFix.planMigration(
+            savedA11y = "com.auto/.A",
+            fixActiveAt = 12345L,
+            currentA11ySetting = "com.keep/.K",
+            savedDev = 1, savedAdb = 0, savedWifi = 0,
+        )
+        assertTrue(pending.a11yOwed)
+        assertTrue(pending.devOwed)
+
+        // Rebooted mid-fix (fixActiveAt=0, current setting blank, saved non-blank) -> a11y owed.
+        val postReboot = GpayFix.planMigration(
+            savedA11y = "com.auto/.A",
+            fixActiveAt = 0L,
+            currentA11ySetting = "",
+            savedDev = 1, savedAdb = 0, savedWifi = 0,
+        )
+        assertTrue(postReboot.a11yOwed)
+        assertFalse(postReboot.devOwed)
+
+        // Stale leftover saved with no active fix and current services on -> nothing owed.
+        val stale = GpayFix.planMigration(
+            savedA11y = "com.auto/.A",
+            fixActiveAt = 0L,
+            currentA11ySetting = "com.auto/.A",
+            savedDev = 1, savedAdb = 1, savedWifi = 1,
+        )
+        assertFalse(stale.a11yOwed)
+        assertFalse(stale.devOwed)
+    }
+
+    // --- P0-4: External automation & DispatchActivity token guard ---
+
+    @Test fun runReceiverIgnoresWhenExternalOffAndUnknownActions() {
+        assertEquals(GpayFix.RunBroadcastAction.IGNORE, GpayFix.decideRunBroadcast(false, RunReceiver.ACTION_RUN))
+        assertEquals(GpayFix.RunBroadcastAction.IGNORE, GpayFix.decideRunBroadcast(false, RunReceiver.ACTION_RESTORE))
+        assertEquals(GpayFix.RunBroadcastAction.IGNORE, GpayFix.decideRunBroadcast(false, null))
+
+        assertEquals(GpayFix.RunBroadcastAction.RUN, GpayFix.decideRunBroadcast(true, RunReceiver.ACTION_RUN))
+        assertEquals(GpayFix.RunBroadcastAction.RESTORE, GpayFix.decideRunBroadcast(true, RunReceiver.ACTION_RESTORE))
+        assertEquals(GpayFix.RunBroadcastAction.IGNORE, GpayFix.decideRunBroadcast(true, "com.evil.OTHER"))
+        assertEquals(GpayFix.RunBroadcastAction.IGNORE, GpayFix.decideRunBroadcast(true, null))
+    }
+
+    @Test fun dispatchRequiresTokenUnlessExternalAllowed() {
+        val tok = "0123456789abcdef0123456789abcdef"
+        assertTrue(GpayFix.isDispatchAuthorized(tok, tok, externalAllowed = false))
+        assertFalse(GpayFix.isDispatchAuthorized(null, tok, externalAllowed = false))
+        assertFalse(GpayFix.isDispatchAuthorized("", tok, externalAllowed = false))
+        assertFalse(GpayFix.isDispatchAuthorized("wrong", tok, externalAllowed = false))
+        assertFalse(GpayFix.isDispatchAuthorized(tok, "", externalAllowed = false))
+
+        assertTrue(GpayFix.isDispatchAuthorized(null, tok, externalAllowed = true))
+        assertTrue(GpayFix.isDispatchAuthorized("wrong", tok, externalAllowed = true))
+    }
+
+    @Test fun createShortcutRequiresCallerAndConfirmsWhenExternalOff() {
+        val own = "com.gpayreadyplus"
+        assertEquals(
+            CreateShortcutActivity.ShortcutDecision.DENY,
+            CreateShortcutActivity.decideShortcutCreation(null, own, externalAllowed = false),
+        )
+        assertEquals(
+            CreateShortcutActivity.ShortcutDecision.DENY,
+            CreateShortcutActivity.decideShortcutCreation("  ", own, externalAllowed = true),
+        )
+        assertEquals(
+            CreateShortcutActivity.ShortcutDecision.CONFIRM,
+            CreateShortcutActivity.decideShortcutCreation("com.arlosoft.macrodroid", own, externalAllowed = false),
+        )
+        assertEquals(
+            CreateShortcutActivity.ShortcutDecision.ALLOW_IMMEDIATE,
+            CreateShortcutActivity.decideShortcutCreation("com.arlosoft.macrodroid", own, externalAllowed = true),
+        )
+        assertEquals(
+            CreateShortcutActivity.ShortcutDecision.ALLOW_IMMEDIATE,
+            CreateShortcutActivity.decideShortcutCreation(own, own, externalAllowed = false),
+        )
     }
 }

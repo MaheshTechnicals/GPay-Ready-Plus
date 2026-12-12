@@ -58,12 +58,15 @@ class GpayWatchService : Service() {
         // Guard against the user switching back to a target app during the 1.2s kill-wait window.
         if (!GpayFix.autoEnabled(app) || GpayFix.isTarget(app, currentFg)) return@Runnable
         val leaving = pendingRestorePkg
+        val hadOwed = GpayFix.isAnythingOwed(app)
         val back = GpayFix.restoreAll(app)
-        val name = leaving?.let { GpayFix.labelFor(app, it) } ?: "App"
-        if (back > 0) Alerts.show(app, "$name closed", "Accessibility is back on", true)
-        else Alerts.show(app, "$name closed", "Everything is back to normal", true)
-        // restoreAll leaves the marker in place if the write failed — try again shortly.
-        if (GpayFix.fixActiveAt(app) != 0L && ++retries <= MAX_RETRIES) {
+        if (hadOwed) {
+            val name = leaving?.let { GpayFix.labelFor(app, it) } ?: "App"
+            if (back > 0) Alerts.show(app, "$name closed", "Accessibility is back on", true)
+            else Alerts.show(app, "$name closed", "Everything is back to normal", true)
+        }
+        // Retry only while something is still owed (write failed); do not loop if nothing was owed.
+        if (GpayFix.isAnythingOwed(app) && ++retries <= MAX_RETRIES) {
             armed = true
             lastTargetAt = System.currentTimeMillis() + RETRY_DELAY_MS
         } else retries = 0

@@ -34,6 +34,11 @@ object GpayFix {
 
     private const val PREFS = "gpayreadyplus"
     private const val KEY_SAVED = "saved_a11y"
+    private const val KEY_A11Y_OWED = "a11y_owed"
+    private const val KEY_DEV_OWED = "dev_owed"
+    private const val KEY_OWED_MIGRATED = "owed_migrated"
+    private const val KEY_EXTERNAL_AUTO = "external_automation"
+    private const val KEY_DISPATCH_TOKEN = "dispatch_token"
     // Persisted "the fix turned things off and has not restored yet" marker. Survives the watcher
     // service being killed/restarted, which is what lets restore still happen afterwards.
     private const val KEY_FIX_AT = "fix_active_at"
@@ -255,101 +260,292 @@ object GpayFix {
      *  service list stays), so only opening a target app again re-arms the restore. */
     fun forgetPendingFix(ctx: Context) = clearFix(ctx)
     private fun clearFix(ctx: Context) = prefs(ctx).edit().remove(KEY_FIX_AT).remove(KEY_FIX_PKG).apply()
+    private fun clearFixIfSettled(ctx: Context) {
+        if (!isA11yOwed(ctx) && !isDevOwed(ctx)) clearFix(ctx)
+    }
 
     /** Union of two colon-separated service lists, keeping order and dropping blanks/duplicates. */
     internal fun mergeServices(a: String, b: String): String =
         (a.split(":") + b.split(":")).filter { it.isNotBlank() }.distinctBy { canonicalComponent(it) }.joinToString(":")
 
-    /** Save the currently-enabled accessibility services, then turn them all OFF.
-     *  [merge] = a fix is already pending: some automation apps re-enable themselves the instant they are
-     *  switched off, so what is "on" now is only a PART of the user's set — union it into the saved list
-     *  instead of overwriting it, or restore would bring back just that one service. */
-    fun disableAccessibility(ctx: Context, merge: Boolean = false): Boolean = runCatching {
-        val cur = Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty()
-        if (cur.isNotBlank()) {
-            val saved = prefs(ctx).getString(KEY_SAVED, "").orEmpty()
-            prefs(ctx).edit().putString(KEY_SAVED, if (merge) mergeServices(saved, cur) else cur).apply()
+    // --- pure state-model helpers (unit-tested on JVM) ---
+
+    internal data class MigrationPlan(val a11yOwed: Boolean, val devOwed: Boolean)
+    internal data class A11yDisablePlan(
+        val nothingToDisable: Boolean,
+        val nextSaved: String,
+        val nextOwed: Boolean,
+        val nextSetting: String,
+        val nextEnabledFlag: Int,
+    )
+    internal data class A11yRestorePlan(val shouldRestore: Boolean, val nextSetting: String, val restoredCount: Int)
+    internal data class DevDisablePlan(
+        val nextSavedDev: Int,
+        val nextSavedAdb: Int,
+        val nextSavedWifi: Int,
+        val nextOwed: Boolean,
+        val anyCurrentlyOn: Boolean,
+    )
+    internal enum class RunBroadcastAction { RUN, RESTORE, IGNORE }
+
+    internal fun planMigration(
+        savedA11y: String,
+        fixActiveAt: Long,
+        currentA11ySetting: String,
+        savedDev: Int,
+        savedAdb: Int,
+        savedWifi: Int,
+    ): MigrationPlan {
+        val a11yOwed = savedA11y.isNotBlank() && (fixActiveAt != 0L || currentA11ySetting.isBlank())
+        val devOwed = fixActiveAt != 0L && (savedDev == 1 || savedAdb == 1 || savedWifi == 1)
+        return MigrationPlan(a11yOwed = a11yOwed, devOwed = devOwed)
+    }
+
+    internal fun planDisableAccessibility(
+        currentRaw: String,
+        keepSet: Set<String>,
+        savedRaw: String,
+        a11yOwed: Boolean,
+    ): A11yDisablePlan {
+        val entries = currentRaw.split(":").filter { it.isNotBlank() }
+        val toDisable = entries.filter { canonicalComponent(it) !in keepSet }
+        if (toDisable.isEmpty()) {
+            return A11yDisablePlan(
+                nothingToDisable = true,
+                nextSaved = savedRaw,
+                nextOwed = a11yOwed,
+                nextSetting = currentRaw,
+                nextEnabledFlag = if (entries.isEmpty()) 0 else 1,
+            )
         }
-        // Everything goes off except the services the user chose to keep on.
-        val keep = keepSet(ctx)
-        val kept = cur.split(":").filter { it.isNotBlank() && canonicalComponent(it) in keep }
-        val okStr = Settings.Secure.putString(ctx.contentResolver, ENABLED_A11Y, kept.joinToString(":"))
-        val okInt = Settings.Secure.putInt(ctx.contentResolver, A11Y_ENABLED, if (kept.isEmpty()) 0 else 1)
+        val toDisableStr = toDisable.joinToString(":")
+        val nextSaved = if (a11yOwed) mergeServices(savedRaw, toDisableStr) else toDisableStr
+        val kept = entries.filter { canonicalComponent(it) in keepSet }
+        return A11yDisablePlan(
+            nothingToDisable = false,
+            nextSaved = nextSaved,
+            nextOwed = true,
+            nextSetting = kept.joinToString(":"),
+            nextEnabledFlag = if (kept.isEmpty()) 0 else 1,
+        )
+    }
+
+    internal fun planRestoreAccessibility(
+        currentRaw: String,
+        savedRaw: String,
+        a11yOwed: Boolean,
+    ): A11yRestorePlan {
+        if (!a11yOwed || savedRaw.isBlank()) {
+            return A11yRestorePlan(shouldRestore = false, nextSetting = currentRaw, restoredCount = 0)
+        }
+        val nextSetting = mergeServices(currentRaw, savedRaw)
+        val count = savedRaw.split(":").count { it.isNotBlank() }
+        return A11yRestorePlan(shouldRestore = true, nextSetting = nextSetting, restoredCount = count)
+    }
+
+    internal fun planDisableDevOptions(
+        curDev: Int,
+        curAdb: Int,
+        curWifi: Int,
+        savedDev: Int,
+        savedAdb: Int,
+        savedWifi: Int,
+        devOwed: Boolean,
+    ): DevDisablePlan {
+        val baseDev = if (devOwed) savedDev else 0
+        val baseAdb = if (devOwed) savedAdb else 0
+        val baseWifi = if (devOwed) savedWifi else 0
+        val nextDev = if (curDev == 1) 1 else baseDev
+        val nextAdb = if (curAdb == 1) 1 else baseAdb
+        val nextWifi = if (curWifi == 1) 1 else baseWifi
+        val anyOn = curDev == 1 || curAdb == 1 || curWifi == 1
+        return DevDisablePlan(
+            nextSavedDev = nextDev,
+            nextSavedAdb = nextAdb,
+            nextSavedWifi = nextWifi,
+            nextOwed = devOwed || anyOn,
+            anyCurrentlyOn = anyOn,
+        )
+    }
+
+    internal fun decideRunBroadcast(externalAllowed: Boolean, action: String?): RunBroadcastAction {
+        if (!externalAllowed) return RunBroadcastAction.IGNORE
+        return when (action) {
+            RunReceiver.ACTION_RUN -> RunBroadcastAction.RUN
+            RunReceiver.ACTION_RESTORE -> RunBroadcastAction.RESTORE
+            else -> RunBroadcastAction.IGNORE
+        }
+    }
+
+    internal fun isDispatchAuthorized(tokenExtra: String?, expectedToken: String, externalAllowed: Boolean): Boolean {
+        if (externalAllowed) return true
+        if (tokenExtra.isNullOrBlank() || expectedToken.isBlank()) return false
+        return java.security.MessageDigest.isEqual(tokenExtra.toByteArray(), expectedToken.toByteArray())
+    }
+
+    private fun ensureMigrated(ctx: Context) {
+        val p = prefs(ctx)
+        if (p.getBoolean(KEY_OWED_MIGRATED, false)) return
+        val curA11y = runCatching { Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty() }.getOrDefault("")
+        val m = planMigration(
+            savedA11y = p.getString(KEY_SAVED, "").orEmpty(),
+            fixActiveAt = p.getLong(KEY_FIX_AT, 0L),
+            currentA11ySetting = curA11y,
+            savedDev = p.getInt(KEY_SAVED_DEV, 0),
+            savedAdb = p.getInt(KEY_SAVED_ADB, 0),
+            savedWifi = p.getInt(KEY_SAVED_ADB_WIFI, 0),
+        )
+        p.edit().apply {
+            putBoolean(KEY_A11Y_OWED, m.a11yOwed)
+            putBoolean(KEY_DEV_OWED, m.devOwed)
+            putBoolean(KEY_OWED_MIGRATED, true)
+            if (!m.a11yOwed) remove(KEY_SAVED)
+            if (!m.devOwed) {
+                remove(KEY_SAVED_DEV)
+                remove(KEY_SAVED_ADB)
+                remove(KEY_SAVED_ADB_WIFI)
+            }
+            commit()
+        }
+    }
+
+    fun isA11yOwed(ctx: Context): Boolean {
+        ensureMigrated(ctx)
+        return prefs(ctx).getBoolean(KEY_A11Y_OWED, false)
+    }
+
+    fun isDevOwed(ctx: Context): Boolean {
+        ensureMigrated(ctx)
+        return prefs(ctx).getBoolean(KEY_DEV_OWED, false)
+    }
+
+    fun isAnythingOwed(ctx: Context): Boolean = isA11yOwed(ctx) || isDevOwed(ctx)
+
+    /** Save the currently-enabled non-kept accessibility services and turn them OFF.
+     *  If nothing non-kept is currently enabled, leaves saved state and `a11y_owed` untouched so a
+     *  post-reboot run never overwrites previously owed services. */
+    fun disableAccessibility(ctx: Context): Boolean = runCatching {
+        ensureMigrated(ctx)
+        val p = prefs(ctx)
+        val cur = Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty()
+        val plan = planDisableAccessibility(
+            currentRaw = cur,
+            keepSet = keepSet(ctx),
+            savedRaw = p.getString(KEY_SAVED, "").orEmpty(),
+            a11yOwed = p.getBoolean(KEY_A11Y_OWED, false),
+        )
+        if (plan.nothingToDisable) return@runCatching true
+        // Persist synchronously before modifying secure settings so reboot/process-death never loses state.
+        p.edit().putString(KEY_SAVED, plan.nextSaved).putBoolean(KEY_A11Y_OWED, plan.nextOwed).commit()
+        val okStr = Settings.Secure.putString(ctx.contentResolver, ENABLED_A11Y, plan.nextSetting)
+        val okInt = Settings.Secure.putInt(ctx.contentResolver, A11Y_ENABLED, plan.nextEnabledFlag)
         Log.i(TAG, "accessibility OFF @ ${System.currentTimeMillis()} (ok=$okStr/$okInt)")
         okStr && okInt
     }.getOrDefault(false)
 
-    /** Snapshot the currently-enabled services whenever non-kept services are ON, so restore always
-     *  has a fresh, correct set — without overwriting saved services with only kept ones after reboot. */
-    fun rememberIfOn(ctx: Context) {
-        if (!accessibilityOn(ctx)) return
-        val cur = Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty()
-        if (cur.isBlank()) return
-        val saved = prefs(ctx).getString(KEY_SAVED, "").orEmpty()
-        // While a fix is pending, a partial "on" set must never shrink the saved list.
-        val next = if (fixActiveAt(ctx) != 0L) mergeServices(saved, cur) else cur
-        prefs(ctx).edit().putString(KEY_SAVED, next).apply()
+    fun savedCount(ctx: Context): Int {
+        if (!isA11yOwed(ctx)) return 0
+        return prefs(ctx).getString(KEY_SAVED, "").orEmpty().split(":").count { it.isNotBlank() }
     }
 
-    fun savedCount(ctx: Context): Int =
-        prefs(ctx).getString(KEY_SAVED, "").orEmpty().split(":").count { it.isNotBlank() }
-
-    /** Restore the accessibility services saved by [disableAccessibility] / [rememberIfOn].
-     *  Returns how many services were restored (0 = nothing was saved to restore). */
+    /** Restore accessibility services only if the app owes a restore (`a11y_owed == true`), merging
+     *  with anything the user turned on meanwhile. Returns how many saved services were restored. */
     fun restoreAccessibility(ctx: Context): Int {
-        val saved = prefs(ctx).getString(KEY_SAVED, "").orEmpty()
-        if (saved.isBlank()) { clearFix(ctx); return 0 }
+        ensureMigrated(ctx)
+        val p = prefs(ctx)
+        val owed = p.getBoolean(KEY_A11Y_OWED, false)
+        val saved = p.getString(KEY_SAVED, "").orEmpty()
+        if (!owed) return 0
         return runCatching {
-            Settings.Secure.putString(ctx.contentResolver, ENABLED_A11Y, saved)
-            Settings.Secure.putInt(ctx.contentResolver, A11Y_ENABLED, 1)
-            // Only now is the fix really undone; a failed write leaves the marker so it gets retried.
-            clearFix(ctx)
-            val n = saved.split(":").count { it.isNotBlank() }
-            Log.i(TAG, "accessibility RESTORED ($n) @ ${System.currentTimeMillis()}")
-            n
+            val cur = Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty()
+            val plan = planRestoreAccessibility(cur, saved, owed)
+            if (!plan.shouldRestore) {
+                p.edit().putBoolean(KEY_A11Y_OWED, false).remove(KEY_SAVED).commit()
+                clearFixIfSettled(ctx)
+                return@runCatching 0
+            }
+            val okStr = Settings.Secure.putString(ctx.contentResolver, ENABLED_A11Y, plan.nextSetting)
+            val okInt = Settings.Secure.putInt(ctx.contentResolver, A11Y_ENABLED, 1)
+            if (okStr && okInt) {
+                p.edit().putBoolean(KEY_A11Y_OWED, false).remove(KEY_SAVED).commit()
+                clearFixIfSettled(ctx)
+                Log.i(TAG, "accessibility RESTORED (${plan.restoredCount}) @ ${System.currentTimeMillis()}")
+                plan.restoredCount
+            } else 0
         }.getOrDefault(0)
     }
 
-    /** Turn OFF Developer Options + USB debugging + Wireless debugging, remembering their prior state so
-     *  [restoreDevOptions] can put back exactly what was on. Banking apps read these as a risk signal. */
-    fun disableDevOptions(ctx: Context, keepSaved: Boolean = false): Boolean = runCatching {
+    /** Turn OFF Developer Options + USB debugging + Wireless debugging, recording only flags that
+     *  were ON and preserving owed 1s across reboots. */
+    fun disableDevOptions(ctx: Context): Boolean = runCatching {
+        ensureMigrated(ctx)
         val cr = ctx.contentResolver
+        val p = prefs(ctx)
         fun g(k: String) = runCatching { Settings.Global.getInt(cr, k, 0) }.getOrDefault(0)
-        // A second run while a fix is pending would read the already-OFF values and overwrite the
-        // saved "was on" state with 0, so Developer Options / USB debugging never came back.
-        if (!keepSaved) {
-            prefs(ctx).edit()
-                .putInt(KEY_SAVED_DEV, g(DEV)).putInt(KEY_SAVED_ADB, g(ADB)).putInt(KEY_SAVED_ADB_WIFI, g(ADB_WIFI))
-                .apply()
+        val curDev = g(DEV)
+        val curAdb = g(ADB)
+        val curWifi = g(ADB_WIFI)
+        val devOwed = p.getBoolean(KEY_DEV_OWED, false)
+        val plan = planDisableDevOptions(
+            curDev = curDev,
+            curAdb = curAdb,
+            curWifi = curWifi,
+            savedDev = p.getInt(KEY_SAVED_DEV, 0),
+            savedAdb = p.getInt(KEY_SAVED_ADB, 0),
+            savedWifi = p.getInt(KEY_SAVED_ADB_WIFI, 0),
+            devOwed = devOwed,
+        )
+        if (!devOwed || plan.anyCurrentlyOn) {
+            p.edit()
+                .putInt(KEY_SAVED_DEV, plan.nextSavedDev)
+                .putInt(KEY_SAVED_ADB, plan.nextSavedAdb)
+                .putInt(KEY_SAVED_ADB_WIFI, plan.nextSavedWifi)
+                .putBoolean(KEY_DEV_OWED, plan.nextOwed)
+                .commit()
         }
-        runCatching { Settings.Global.putInt(cr, ADB, 0) }
-        runCatching { Settings.Global.putInt(cr, ADB_WIFI, 0) }
-        runCatching { Settings.Global.putInt(cr, DEV, 0) }
+        if (curAdb == 1) { try { Settings.Global.putInt(cr, ADB, 0) } catch (_: Throwable) {} }
+        if (curWifi == 1) { try { Settings.Global.putInt(cr, ADB_WIFI, 0) } catch (_: Throwable) {} }
+        if (curDev == 1) { try { Settings.Global.putInt(cr, DEV, 0) } catch (_: Throwable) {} }
         true
     }.getOrDefault(false)
 
-    /** Put Developer Options / debugging back to whatever was on before [disableDevOptions]. */
-    fun restoreDevOptions(ctx: Context) = runCatching {
-        val cr = ctx.contentResolver
+    /** Put Developer Options / debugging back to whatever is owed, in order DEV -> ADB -> ADB_WIFI. */
+    fun restoreDevOptions(ctx: Context) {
+        ensureMigrated(ctx)
         val p = prefs(ctx)
-        if (p.getInt(KEY_SAVED_DEV, 0) == 1) runCatching { Settings.Global.putInt(cr, DEV, 1) }
-        if (p.getInt(KEY_SAVED_ADB, 0) == 1) runCatching { Settings.Global.putInt(cr, ADB, 1) }
-        if (p.getInt(KEY_SAVED_ADB_WIFI, 0) == 1) runCatching { Settings.Global.putInt(cr, ADB_WIFI, 1) }
+        if (!p.getBoolean(KEY_DEV_OWED, false)) return
+        val cr = ctx.contentResolver
+        val needDev = p.getInt(KEY_SAVED_DEV, 0) == 1
+        val needAdb = p.getInt(KEY_SAVED_ADB, 0) == 1
+        val needWifi = p.getInt(KEY_SAVED_ADB_WIFI, 0) == 1
+        val okDev = if (needDev) runCatching { Settings.Global.putInt(cr, DEV, 1) }.getOrDefault(false) else true
+        val okAdb = if (needAdb) runCatching { Settings.Global.putInt(cr, ADB, 1) }.getOrDefault(false) else true
+        val okWifi = if (needWifi) runCatching { Settings.Global.putInt(cr, ADB_WIFI, 1) }.getOrDefault(false) else true
+        if (okDev && okAdb && okWifi) {
+            p.edit()
+                .putBoolean(KEY_DEV_OWED, false)
+                .remove(KEY_SAVED_DEV)
+                .remove(KEY_SAVED_ADB)
+                .remove(KEY_SAVED_ADB_WIFI)
+                .commit()
+            clearFixIfSettled(ctx)
+        }
     }
 
     /** The full "get ready to pay" state: accessibility OFF + Developer Options / debugging OFF. */
     fun disableForPay(ctx: Context, pkg: String? = null) {
         val pending = fixActiveAt(ctx) != 0L
-        disableAccessibility(ctx, merge = pending)
-        disableDevOptions(ctx, keepSaved = pending)
-        markFix(ctx, pkg, keepTime = pending)
+        disableAccessibility(ctx)
+        disableDevOptions(ctx)
+        if (isAnythingOwed(ctx)) markFix(ctx, pkg, keepTime = pending)
         if (debugMode(ctx)) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} }
     }
 
-    /** Restore everything the fix turned off (Developer Options + accessibility). Returns a11y count. */
+    /** Restore everything the fix owes (Developer Options + accessibility). Returns a11y count. */
     fun restoreAll(ctx: Context): Int {
         restoreDevOptions(ctx)
         val n = restoreAccessibility(ctx)
+        clearFixIfSettled(ctx)
         if (debugMode(ctx)) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} }
         return n
     }
@@ -412,6 +608,25 @@ object GpayFix {
 
     /** The full fix for the primary app (the main action / generic tile). */
     fun runFix(ctx: Context, open: Boolean = true) = runFixFor(ctx, primaryTarget(ctx), open)
+
+    // --- external automation guard (off by default) & per-install dispatch token ---
+    fun externalAutomation(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_EXTERNAL_AUTO, false)
+    fun setExternalAutomation(ctx: Context, on: Boolean) =
+        prefs(ctx).edit().putBoolean(KEY_EXTERNAL_AUTO, on).apply()
+
+    fun dispatchToken(ctx: Context): String {
+        val p = prefs(ctx)
+        val existing = p.getString(KEY_DISPATCH_TOKEN, null)
+        if (!existing.isNullOrBlank()) return existing
+        val bytes = ByteArray(16)
+        java.security.SecureRandom().nextBytes(bytes)
+        val token = bytes.joinToString("") { "%02x".format(it) }
+        p.edit().putString(KEY_DISPATCH_TOKEN, token).commit()
+        return token
+    }
+
+    fun isDispatchAuthorized(ctx: Context, tokenExtra: String?): Boolean =
+        isDispatchAuthorized(tokenExtra, dispatchToken(ctx), externalAutomation(ctx))
 
     // --- the Usage-Access automation flag ---
     fun autoEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_AUTO, false)

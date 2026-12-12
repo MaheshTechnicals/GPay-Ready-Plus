@@ -9,6 +9,10 @@ release needs a `## [x.y.z]` heading below.
 ## [Unreleased]
 
 ### Changed
+- **Allow external automation** setting added in Settings (off by default): `RunReceiver` broadcasts and
+  external/legacy shortcuts without an app-issued token are now ignored unless enabled, blocked
+  shortcuts open the app with an explanation, and external `CREATE_SHORTCUT` requests ask for user
+  confirmation naming the calling app.
 - **Open and close alerts** now deliver a single alert: shows the notification banner when allowed and
   enabled, and falls back to a toast only if the banner cannot be posted.
 - **Auto restore** polling interval tightened (`750ms` active / `1000ms` idle while screen is on) and
@@ -19,9 +23,12 @@ release needs a `## [x.y.z]` heading below.
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
 
 ### Fixed
+- Owed-state tracking (`a11y_owed` / `dev_owed`) so restore only re-enables accessibility services and
+  Developer options / USB / Wireless debugging that the app itself turned off, never overwrites owed
+  services or debugging flags across a reboot, merges with services turned on manually while paying, and
+  removes `rememberIfOn` snapshots of user-managed state.
 - Short vs. full `ComponentName` formatting mismatch (`pkg/.Service` vs `pkg/pkg.Service`) in
   `A11yAudit`, `keep_on`, and `mergeServices` so enabled services are reliably detected and toggled off.
-- `rememberIfOn` overwriting the saved service list with only "Stays on" services after a reboot.
 - `GpayWatchService` skipping `disableForPay` when only Developer options or USB/Wireless debugging were
   on, reporting "safe to pay" when debugging remained on, and firing a queued restore mid-payment if
   you returned to a target app during the 1.2 s restore delay.

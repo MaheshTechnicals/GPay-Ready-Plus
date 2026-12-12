@@ -39,6 +39,7 @@ abstract class SlotTileService(private val slot: Int) : TileService() {
         super.onClick()
         val pkg = GpayFix.tileSlotApp(this, slot)
         val i = Intent(this, DispatchActivity::class.java)
+            .putExtra(DispatchActivity.EXTRA_TOKEN, GpayFix.dispatchToken(this))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (!pkg.isNullOrBlank()) i.putExtra(DispatchActivity.EXTRA_PKG, pkg)
         if (Build.VERSION.SDK_INT >= 34) {

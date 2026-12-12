@@ -15,6 +15,15 @@ import android.os.Bundle
 class DispatchActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!GpayFix.isDispatchAuthorized(this, intent?.getStringExtra(EXTRA_TOKEN))) {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(MainActivity.EXTRA_EXTERNAL_BLOCKED, true),
+            )
+            finish()
+            return
+        }
         if (!GpayFix.isWriteGranted(this)) {
             Alerts.attention(this, "Finish one-time setup first", "Grant WRITE_SECURE_SETTINGS over adb before opening payment apps.")
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -32,5 +41,6 @@ class DispatchActivity : Activity() {
 
     companion object {
         const val EXTRA_PKG = "pkg"
+        const val EXTRA_TOKEN = "token"
     }
 }
