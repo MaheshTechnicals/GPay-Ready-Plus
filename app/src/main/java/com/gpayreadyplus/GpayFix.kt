@@ -424,6 +424,8 @@ object GpayFix {
     internal fun shouldLaunchAfterFix(ready: Boolean, openRequested: Boolean): Boolean =
         openRequested && ready
 
+    internal fun canDisableForPay(writeGranted: Boolean): Boolean = writeGranted
+
     internal fun shouldRestoreOnAutoDisable(anythingOwed: Boolean): Boolean = anythingOwed
 
     internal fun removeServiceFromSaved(savedRaw: String, component: String): Pair<String, Boolean> {
@@ -635,6 +637,7 @@ object GpayFix {
 
     /** The full "get ready to pay" state: accessibility OFF + Developer Options / debugging OFF. */
     fun disableForPay(ctx: Context, pkg: String? = null) {
+        if (!canDisableForPay(isWriteGranted(ctx))) return
         synchronized(stateLock) {
             val p = prefs(ctx)
             val nextGen = p.getLong(KEY_FIX_GEN, 0L) + 1L

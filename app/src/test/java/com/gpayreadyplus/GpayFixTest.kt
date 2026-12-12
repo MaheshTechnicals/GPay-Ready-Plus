@@ -378,4 +378,9 @@ class GpayFixTest {
         }
         assertEquals(1, restoreCount)
     }
+
+    @Test fun disableForPayRequiresWriteSecureSettings() {
+        assertTrue(GpayFix.canDisableForPay(writeGranted = true))
+        assertFalse(GpayFix.canDisableForPay(writeGranted = false))
+    }
 }

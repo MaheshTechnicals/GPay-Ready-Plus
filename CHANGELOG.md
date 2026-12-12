@@ -35,7 +35,8 @@ release needs a `## [x.y.z]` heading below.
   the result instead of leaving them switched off silently.
 - **Queued restore synchronization**: added a monotonic `fix_generation` counter, `restoreQueued`
   guard (preventing 750 ms ticks from starving the 1.2 s delayed restore), and shared lock around
-  owed-state, disable, restore, and audit operations.
+  owed-state, disable, restore, and audit operations; `disableForPay` now exits early without
+  touching prefs if `WRITE_SECURE_SETTINGS` is not granted.
 - **Restore result reporting**: restore now returns `Restored`, `Nothing`, or `Failed` (including
   Developer options / debugging failures) so revoked permissions report failure and retry instead of
   claiming "Everything is back to normal".
