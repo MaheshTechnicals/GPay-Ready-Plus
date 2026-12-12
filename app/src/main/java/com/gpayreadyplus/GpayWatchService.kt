@@ -204,6 +204,7 @@ class GpayWatchService : Service() {
     }
 
     private fun tickBody() {
+        held = GpayFix.isHeld(applicationContext)
         val ua = checkUsageAccessState(GpayFix.hasUsageAccess(this), usageWarned)
         usageWarned = ua.nextWarned
         if (ua.abortTick) {
@@ -221,7 +222,12 @@ class GpayWatchService : Service() {
         }
         val usm = getSystemService(UsageStatsManager::class.java) ?: return
         val now = System.currentTimeMillis()
-        val events = usm.queryEvents(lastQuery - 2000, now)
+        if (hasClockMovedBackwards(now, lastQuery, lastEventTimeMs)) {
+            lastEventTimeMs = 0L
+            lastEventPkg = null
+            if (lastTargetAt > now) lastTargetAt = now
+        }
+        val events = usm.queryEvents(queryStartMs(now, lastQuery), now)
         lastQuery = now
         val e = UsageEvents.Event()
         // Walk EVERY event, not just the last one: a target app opened and closed between two polls
@@ -453,6 +459,12 @@ class GpayWatchService : Service() {
             armed: Boolean,
             restoreQueued: Boolean,
         ): Boolean = screenOn || armed || restoreQueued
+
+        internal fun hasClockMovedBackwards(now: Long, lastQuery: Long, lastEventTimeMs: Long): Boolean =
+            now < lastQuery || (lastEventTimeMs > 0L && now < lastEventTimeMs)
+
+        internal fun queryStartMs(now: Long, lastQuery: Long): Long =
+            maxOf(0L, minOf(lastQuery, now) - 2000L)
 
         fun start(ctx: Context) {
             val i = Intent(ctx, GpayWatchService::class.java)

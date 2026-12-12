@@ -631,4 +631,15 @@ class GpayFixTest {
         assertEquals(AuditBadgeState.KeptOnly, resolveAuditBadgeState(0, 1))
         assertEquals(AuditBadgeState.Blocking, resolveAuditBadgeState(1, 0))
     }
+
+    @Test fun backwardSystemClockDetectsJumpAndClampsQueryStart() {
+        assertFalse(GpayWatchService.hasClockMovedBackwards(now = 10_750L, lastQuery = 10_000L, lastEventTimeMs = 9_900L))
+        assertFalse(GpayWatchService.hasClockMovedBackwards(now = 10_000L, lastQuery = 10_000L, lastEventTimeMs = 0L))
+        assertTrue(GpayWatchService.hasClockMovedBackwards(now = 5_000L, lastQuery = 10_000L, lastEventTimeMs = 9_900L))
+        assertTrue(GpayWatchService.hasClockMovedBackwards(now = 9_920L, lastQuery = 9_900L, lastEventTimeMs = 9_950L))
+
+        assertEquals(8_000L, GpayWatchService.queryStartMs(now = 10_750L, lastQuery = 10_000L))
+        assertEquals(3_000L, GpayWatchService.queryStartMs(now = 5_000L, lastQuery = 10_000L))
+        assertEquals(0L, GpayWatchService.queryStartMs(now = 500L, lastQuery = 10_000L))
+    }
 }
