@@ -642,4 +642,17 @@ class GpayFixTest {
         assertEquals(3_000L, GpayWatchService.queryStartMs(now = 5_000L, lastQuery = 10_000L))
         assertEquals(0L, GpayWatchService.queryStartMs(now = 500L, lastQuery = 10_000L))
     }
+
+    @Test fun wakeLockHeldOnlyWhenScreenOffAndPendingOutsideTargetApp() {
+        assertTrue(GpayWatchService.shouldHoldWakeLock(screenOn = false, armed = true, restoreQueued = false, inTargetApp = false))
+        assertTrue(GpayWatchService.shouldHoldWakeLock(screenOn = false, armed = false, restoreQueued = true, inTargetApp = false))
+        assertFalse(GpayWatchService.shouldHoldWakeLock(screenOn = true, armed = true, restoreQueued = true, inTargetApp = false))
+        assertFalse(GpayWatchService.shouldHoldWakeLock(screenOn = false, armed = false, restoreQueued = false, inTargetApp = false))
+        assertFalse(GpayWatchService.shouldHoldWakeLock(screenOn = false, armed = true, restoreQueued = false, inTargetApp = true))
+        assertFalse(GpayWatchService.shouldHoldWakeLock(screenOn = false, armed = true, restoreQueued = true, inTargetApp = true))
+
+        assertEquals(20_000L, GpayWatchService.wakeLockTimeoutMs(5))
+        assertEquals(30_000L, GpayWatchService.wakeLockTimeoutMs(15))
+        assertEquals(75_000L, GpayWatchService.wakeLockTimeoutMs(60))
+    }
 }

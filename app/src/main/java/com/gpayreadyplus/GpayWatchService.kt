@@ -59,6 +59,43 @@ class GpayWatchService : Service() {
     private var lastEventPkg: String? = null
     private var usageWarned = false
     private var screenOn = true
+    @Volatile private var destroyed = false
+    private val wakeLockGuard = Any()
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+
+    private fun inTargetApp(): Boolean {
+        val fg = currentFg ?: return false
+        return GpayFix.isTarget(this, fg)
+    }
+
+    private fun syncWakeLock() {
+        val want = shouldHoldWakeLock(
+            screenOn = screenOn,
+            armed = armed,
+            restoreQueued = restoreQueued,
+            inTargetApp = inTargetApp(),
+        )
+        if (want) acquireWakeLock(wakeLockTimeoutMs(GpayFix.restoreDelaySec(this)))
+        else releaseWakeLock()
+    }
+
+    private fun acquireWakeLock(timeoutMs: Long) {
+        synchronized(wakeLockGuard) {
+            if (destroyed) return
+            val wl = wakeLock ?: getSystemService(android.os.PowerManager::class.java)
+                ?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, WAKE_TAG)
+                ?.apply { setReferenceCounted(false) }
+                ?.also { wakeLock = it }
+                ?: return
+            if (!wl.isHeld) runCatching { wl.acquire(timeoutMs) }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        synchronized(wakeLockGuard) {
+            runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        }
+    }
 
     private fun cancelQueuedRestore() {
         if (::handler.isInitialized) handler.removeCallbacks(restoreTask)
@@ -108,6 +145,7 @@ class GpayWatchService : Service() {
                 }
             }
         } finally {
+            releaseWakeLock()
             if (!shouldContinuePolling(screenOn, armed, restoreQueued) && ::handler.isInitialized) {
                 handler.removeCallbacks(poll)
             }
@@ -146,11 +184,13 @@ class GpayWatchService : Service() {
                 when (action) {
                     Intent.ACTION_SCREEN_ON -> {
                         screenOn = true
+                        releaseWakeLock()
                         handler.removeCallbacks(poll)
                         handler.post(poll)
                     }
                     Intent.ACTION_SCREEN_OFF -> {
                         screenOn = false
+                        syncWakeLock()
                         if (!shouldContinuePolling(screenOn, armed, restoreQueued)) {
                             handler.removeCallbacks(poll)
                         }
@@ -170,6 +210,7 @@ class GpayWatchService : Service() {
             stopSelf(); return START_NOT_STICKY
         }
         running = true
+        destroyed = false
         held = GpayFix.isHeld(applicationContext)
         if (thread == null) {
             thread = HandlerThread("gpaywatch").apply { start() }
@@ -194,10 +235,15 @@ class GpayWatchService : Service() {
     private fun tick() {
         if (!GpayFix.autoEnabled(this)) {
             cancelQueuedRestore()
+            releaseWakeLock()
             stopSelf()
             return
         }
-        tickBody()
+        try {
+            tickBody()
+        } finally {
+            syncWakeLock()
+        }
         if (GpayFix.debugMode(applicationContext)) {
             try { DebugStatus.post(applicationContext, ongoing = true) } catch (_: Throwable) {}
         }
@@ -352,6 +398,7 @@ class GpayWatchService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         running = false
+        destroyed = true
         DebugStatus.invalidate()
         runCatching { unregisterReceiver(screenReceiver) }
         runCatching {
@@ -360,6 +407,7 @@ class GpayWatchService : Service() {
             }
             cancelQueuedRestore()
         }
+        releaseWakeLock()
         thread?.quitSafely()
         thread = null
     }
@@ -378,6 +426,8 @@ class GpayWatchService : Service() {
         private const val RESTORE_QUEUE_DELAY_MS = 1200L
         private const val RETRY_DELAY_MS = 10_000L
         private const val MAX_RETRIES = 5
+        private const val WAKE_TAG = "GPayReadyPlus:PendingRestore"
+        private const val WAKE_LOCK_MARGIN_MS = 15_000L
 
         internal data class UsageAccessDecision(
             val abortTick: Boolean,
@@ -465,6 +515,16 @@ class GpayWatchService : Service() {
 
         internal fun queryStartMs(now: Long, lastQuery: Long): Long =
             maxOf(0L, minOf(lastQuery, now) - 2000L)
+
+        internal fun shouldHoldWakeLock(
+            screenOn: Boolean,
+            armed: Boolean,
+            restoreQueued: Boolean,
+            inTargetApp: Boolean,
+        ): Boolean = !screenOn && (armed || restoreQueued) && !inTargetApp
+
+        internal fun wakeLockTimeoutMs(restoreDelaySec: Int): Long =
+            restoreDelaySec * 1000L + WAKE_LOCK_MARGIN_MS
 
         fun start(ctx: Context) {
             val i = Intent(ctx, GpayWatchService::class.java)
