@@ -29,8 +29,9 @@ abstract class SlotTileService(private val slot: Int) : TileService() {
         super.onStartListening()
         val t = qsTile ?: return
         val pkg = GpayFix.tileSlotApp(this, slot)
-        t.label = if (pkg.isNullOrBlank()) "GPay Ready Plus" else GpayFix.labelFor(this, pkg)
-        t.icon = TileIcons.forSlot(this, slot)
+        val valid = shouldLaunchAppForTileSlot(pkg, GpayFix.isTarget(this, pkg))
+        t.label = if (!valid) "GPay Ready Plus" else GpayFix.labelFor(this, pkg!!)
+        t.icon = if (valid) TileIcons.forSlot(this, slot) else Icon.createWithResource(this, R.drawable.ic_stat_shield)
         t.contentDescription = t.label
         runCatching { t.updateTile() }
     }
@@ -38,10 +39,14 @@ abstract class SlotTileService(private val slot: Int) : TileService() {
     override fun onClick() {
         super.onClick()
         val pkg = GpayFix.tileSlotApp(this, slot)
-        val i = Intent(this, DispatchActivity::class.java)
-            .putExtra(DispatchActivity.EXTRA_TOKEN, GpayFix.dispatchToken(this))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (!pkg.isNullOrBlank()) i.putExtra(DispatchActivity.EXTRA_PKG, pkg)
+        val i = if (shouldLaunchAppForTileSlot(pkg, GpayFix.isTarget(this, pkg))) {
+            Intent(this, DispatchActivity::class.java)
+                .putExtra(DispatchActivity.EXTRA_TOKEN, GpayFix.dispatchToken(this))
+                .putExtra(DispatchActivity.EXTRA_PKG, pkg)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         if (Build.VERSION.SDK_INT >= 34) {
             val pi = PendingIntent.getActivity(
                 this, 100 + slot, i,
@@ -62,6 +67,9 @@ abstract class SlotTileService(private val slot: Int) : TileService() {
 
         fun componentFor(ctx: Context, slot: Int): ComponentName =
             ComponentName(ctx, CLASSES[slot])
+
+        internal fun shouldLaunchAppForTileSlot(slotPkg: String?, isTarget: Boolean): Boolean =
+            !slotPkg.isNullOrBlank() && isTarget
     }
 }
 

@@ -34,6 +34,8 @@ release needs a `## [x.y.z]` heading below.
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
 
 ### Fixed
+- **Empty or removed Quick tiles**: tapping an unassigned or removed app tile now opens GPay Ready
+  Plus instead of running the primary app.
 - **Attention alerts**: moved attention alerts onto a dedicated `attention` notification channel
   and fall back to a toast if the channel is blocked.
 - **Watcher restart after app updates**: `BootReceiver` now handles `MY_PACKAGE_REPLACED` to

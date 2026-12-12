@@ -516,4 +516,11 @@ class GpayFixTest {
         assertTrue(TileIcons.shouldCommitTileSlot(result = 1, addedCode = 2, alreadyAddedCode = 1))
         assertFalse(TileIcons.shouldCommitTileSlot(result = 0, addedCode = 2, alreadyAddedCode = 1))
     }
+
+    @Test fun emptyOrRemovedTileSlotDoesNotLaunchPrimaryApp() {
+        assertFalse(SlotTileService.shouldLaunchAppForTileSlot(null, isTarget = true))
+        assertFalse(SlotTileService.shouldLaunchAppForTileSlot("  ", isTarget = true))
+        assertFalse(SlotTileService.shouldLaunchAppForTileSlot("com.removed.app", isTarget = false))
+        assertTrue(SlotTileService.shouldLaunchAppForTileSlot("com.gpay.app", isTarget = true))
+    }
 }
