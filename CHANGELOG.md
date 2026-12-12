@@ -6,6 +6,28 @@ All notable changes to **GPay Ready Plus** are listed here. The format follows
 The release workflow reads the section that matches `versionName` in `app/build.gradle.kts`, so every
 release needs a `## [x.y.z]` heading below.
 
+## [Unreleased]
+
+### Changed
+- **Open and close alerts** now deliver a single alert: shows the notification banner when allowed and
+  enabled, and falls back to a toast only if the banner cannot be posted.
+- **Auto restore** polling interval tightened (`750ms` active / `1000ms` idle while screen is on) and
+  waits briefly for `AccessibilityManager` to unbind disabled services before launching the target app.
+- **Status card & Accessibility check** now warn clearly when a blocking (`CONTROL`) service is marked
+  "Stays on", and also track **Wireless debugging** (`adb_wifi_enabled`) in the pay-ready check.
+- Exported `DispatchActivity` validates `WRITE_SECURE_SETTINGS` before launching payment apps (opening
+  setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
+
+### Fixed
+- Short vs. full `ComponentName` formatting mismatch (`pkg/.Service` vs `pkg/pkg.Service`) in
+  `A11yAudit`, `keep_on`, and `mergeServices` so enabled services are reliably detected and toggled off.
+- `rememberIfOn` overwriting the saved service list with only "Stays on" services after a reboot.
+- `GpayWatchService` skipping `disableForPay` when only Developer options or USB/Wireless debugging were
+  on, reporting "safe to pay" when debugging remained on, and firing a queued restore mid-payment if
+  you returned to a target app during the 1.2 s restore delay.
+- Android 9 (API 28) compatibility in `hasUsageAccess` and `OverlayApps` (`AppOpsManager.checkOpNoThrow`
+  fallback).
+
 ## [1.2]
 
 First release as **GPay Ready Plus**: a rebrand, a new package name and a full redesign.
