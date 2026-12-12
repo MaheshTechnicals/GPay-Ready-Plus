@@ -52,14 +52,18 @@ class GpayWatchService : Service() {
     /** The first pass only learns what is in front now; it must not replay old visits as new ones. */
     private var seeded = false
     private var pendingRestorePkg: String? = null
+    private var pendingRestoreGen: Long = 0L
 
     private val restoreTask = Runnable {
         val app = applicationContext
-        // Guard against the user switching back to a target app during the 1.2s kill-wait window.
-        if (!GpayFix.autoEnabled(app) || GpayFix.isTarget(app, currentFg)) return@Runnable
+        val currentGen = GpayFix.fixGeneration(app)
+        if (GpayFix.shouldAbortQueuedRestore(pendingRestoreGen, currentGen, GpayFix.autoEnabled(app), GpayFix.isTarget(app, currentFg))) {
+            return@Runnable
+        }
         val leaving = pendingRestorePkg
         val name = leaving?.let { GpayFix.labelFor(app, it) } ?: "App"
-        when (val res = GpayFix.restoreAll(app)) {
+        val res = GpayFix.restoreAllForGeneration(app, pendingRestoreGen) ?: return@Runnable
+        when (res) {
             is GpayFix.RestoreResult.Restored -> {
                 retries = 0
                 if (res.count > 0) Alerts.show(app, "$name closed", "Accessibility is back on", true)
@@ -194,6 +198,7 @@ class GpayWatchService : Service() {
                 leaving?.let { GpayFix.killBackground(app, it) }
                 GpayFix.killBackground(app, GpayFix.GMS)
                 pendingRestorePkg = leaving
+                pendingRestoreGen = GpayFix.fixGeneration(app)
                 handler.removeCallbacks(restoreTask)
                 handler.postDelayed(restoreTask, 1200)
             } else {

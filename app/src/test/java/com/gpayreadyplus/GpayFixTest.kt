@@ -314,4 +314,11 @@ class GpayFixTest {
             ),
         )
     }
+
+    @Test fun queuedRestoreAbortsWhenGenerationChangedOrInTargetOrAutoOff() {
+        assertFalse(GpayFix.shouldAbortQueuedRestore(capturedGen = 3L, currentGen = 3L, autoEnabled = true, inTargetApp = false))
+        assertTrue(GpayFix.shouldAbortQueuedRestore(capturedGen = 3L, currentGen = 4L, autoEnabled = true, inTargetApp = false))
+        assertTrue(GpayFix.shouldAbortQueuedRestore(capturedGen = 3L, currentGen = 3L, autoEnabled = false, inTargetApp = false))
+        assertTrue(GpayFix.shouldAbortQueuedRestore(capturedGen = 3L, currentGen = 3L, autoEnabled = true, inTargetApp = true))
+    }
 }

@@ -83,25 +83,27 @@ object A11yAudit {
     }.getOrDefault(emptyList())
 
     /** Turn one service on/off by rewriting the enabled-services subset (needs WRITE_SECURE_SETTINGS). */
-    fun setEnabled(ctx: Context, component: String, on: Boolean): Boolean = runCatching {
-        val target = GpayFix.canonicalComponent(component)
-        val set = enabledSet(ctx).toMutableList()
-        val present = set.any { GpayFix.canonicalComponent(it) == target }
-        if (on && !present) set.add(component)
-        if (!on) set.removeAll { GpayFix.canonicalComponent(it) == target }
-        val okStr = Settings.Secure.putString(ctx.contentResolver, KEY, set.joinToString(":"))
-        val okInt = Settings.Secure.putInt(ctx.contentResolver, ENABLED, if (set.isEmpty()) 0 else 1)
-        okStr && okInt
-    }.getOrDefault(false)
+    fun setEnabled(ctx: Context, component: String, on: Boolean): Boolean = synchronized(GpayFix.stateLock) {
+        runCatching {
+            val target = GpayFix.canonicalComponent(component)
+            val set = enabledSet(ctx).toMutableList()
+            val present = set.any { GpayFix.canonicalComponent(it) == target }
+            if (on && !present) set.add(component)
+            if (!on) set.removeAll { GpayFix.canonicalComponent(it) == target }
+            val okStr = Settings.Secure.putString(ctx.contentResolver, KEY, set.joinToString(":"))
+            val okInt = Settings.Secure.putInt(ctx.contentResolver, ENABLED, if (set.isEmpty()) 0 else 1)
+            okStr && okInt
+        }.getOrDefault(false)
+    }
 
     /** Turn OFF every currently-enabled CONTROL-tier service; returns how many were turned off. */
-    fun disableControlling(ctx: Context): Int {
+    fun disableControlling(ctx: Context): Int = synchronized(GpayFix.stateLock) {
         val keep = GpayFix.keepSet(ctx)
         val control = services(ctx).filter {
             it.enabled && it.tier == Tier.CONTROL && GpayFix.canonicalComponent(it.component) !in keep
         }
         control.forEach { setEnabled(ctx, it.component, false) }
-        return control.size
+        control.size
     }
 
     /** Cheap count for the home screen (polled every couple of seconds): no label loading. */

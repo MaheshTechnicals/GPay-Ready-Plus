@@ -43,7 +43,10 @@ object GpayFix {
     // service being killed/restarted, which is what lets restore still happen afterwards.
     private const val KEY_FIX_AT = "fix_active_at"
     private const val KEY_FIX_PKG = "fix_active_pkg"
+    private const val KEY_FIX_GEN = "fix_generation"
     private const val KEY_AUTO = "auto_enabled"
+
+    internal val stateLock = Any()
     private const val KEY_TARGET = "target_pkg"      // legacy single (migrated)
     private const val KEY_TARGETS = "target_pkgs"    // newline-joined, ordered; first = primary
 
@@ -259,22 +262,27 @@ object GpayFix {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /** When the fix last turned things off and hasn't restored yet (0 = nothing pending). */
-    fun fixActiveAt(ctx: Context): Long = prefs(ctx).getLong(KEY_FIX_AT, 0L)
+    fun fixActiveAt(ctx: Context): Long = synchronized(stateLock) { prefs(ctx).getLong(KEY_FIX_AT, 0L) }
+    /** Monotonic counter bumped on every [disableForPay], so stale queued restores abort. */
+    fun fixGeneration(ctx: Context): Long = synchronized(stateLock) { prefs(ctx).getLong(KEY_FIX_GEN, 0L) }
     /** The app the pending fix was run for (null if unknown). */
-    fun fixTarget(ctx: Context): String? = prefs(ctx).getString(KEY_FIX_PKG, null)
-    private fun markFix(ctx: Context, pkg: String?, keepTime: Boolean) {
-        val e = prefs(ctx).edit()
-        if (!keepTime || fixActiveAt(ctx) == 0L) e.putLong(KEY_FIX_AT, System.currentTimeMillis())
+    fun fixTarget(ctx: Context): String? = synchronized(stateLock) { prefs(ctx).getString(KEY_FIX_PKG, null) }
+    private fun markFixLocked(ctx: Context, pkg: String?, keepTime: Boolean) {
+        val p = prefs(ctx)
+        val e = p.edit()
+        if (!keepTime || p.getLong(KEY_FIX_AT, 0L) == 0L) e.putLong(KEY_FIX_AT, System.currentTimeMillis())
         if (pkg != null) e.putString(KEY_FIX_PKG, pkg)
-        e.apply()
+        e.commit()
     }
     /** After a reboot a "pending" fix is stale: the user may have restarted on purpose to clear Google
      *  Pay's latch and wants accessibility to STAY off until they have paid. Forget the marker (the saved
-     *  service list stays), so only opening a target app again re-arms the restore. */
-    fun forgetPendingFix(ctx: Context) = clearFix(ctx)
-    private fun clearFix(ctx: Context) = prefs(ctx).edit().remove(KEY_FIX_AT).remove(KEY_FIX_PKG).apply()
-    private fun clearFixIfSettled(ctx: Context) {
-        if (!isA11yOwed(ctx) && !isDevOwed(ctx)) clearFix(ctx)
+     *  service list + owed flags stay), so only opening a target app again re-arms the restore. */
+    fun forgetPendingFix(ctx: Context) = synchronized(stateLock) { clearFixLocked(ctx) }
+    private fun clearFixLocked(ctx: Context) {
+        prefs(ctx).edit().remove(KEY_FIX_AT).remove(KEY_FIX_PKG).commit()
+    }
+    private fun clearFixIfSettledLocked(ctx: Context) {
+        if (!isA11yOwedLocked(ctx) && !isDevOwedLocked(ctx)) clearFixLocked(ctx)
     }
 
     /** Union of two colon-separated service lists, keeping order and dropping blanks/duplicates. */
@@ -416,13 +424,20 @@ object GpayFix {
     internal fun shouldLaunchAfterFix(ready: Boolean, openRequested: Boolean): Boolean =
         openRequested && ready
 
+    internal fun shouldAbortQueuedRestore(
+        capturedGen: Long,
+        currentGen: Long,
+        autoEnabled: Boolean,
+        inTargetApp: Boolean,
+    ): Boolean = !autoEnabled || inTargetApp || capturedGen != currentGen
+
     internal fun isDispatchAuthorized(tokenExtra: String?, expectedToken: String, externalAllowed: Boolean): Boolean {
         if (externalAllowed) return true
         if (tokenExtra.isNullOrBlank() || expectedToken.isBlank()) return false
         return java.security.MessageDigest.isEqual(tokenExtra.toByteArray(), expectedToken.toByteArray())
     }
 
-    private fun ensureMigrated(ctx: Context) {
+    private fun ensureMigratedLocked(ctx: Context) {
         val p = prefs(ctx)
         if (p.getBoolean(KEY_OWED_MIGRATED, false)) return
         val curA11y = runCatching { Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty() }.getOrDefault("")
@@ -448,23 +463,31 @@ object GpayFix {
         }
     }
 
-    fun isA11yOwed(ctx: Context): Boolean {
-        ensureMigrated(ctx)
+    private fun isA11yOwedLocked(ctx: Context): Boolean {
+        ensureMigratedLocked(ctx)
         return prefs(ctx).getBoolean(KEY_A11Y_OWED, false)
     }
 
-    fun isDevOwed(ctx: Context): Boolean {
-        ensureMigrated(ctx)
+    private fun isDevOwedLocked(ctx: Context): Boolean {
+        ensureMigratedLocked(ctx)
         return prefs(ctx).getBoolean(KEY_DEV_OWED, false)
     }
 
-    fun isAnythingOwed(ctx: Context): Boolean = isA11yOwed(ctx) || isDevOwed(ctx)
+    fun isA11yOwed(ctx: Context): Boolean = synchronized(stateLock) { isA11yOwedLocked(ctx) }
+    fun isDevOwed(ctx: Context): Boolean = synchronized(stateLock) { isDevOwedLocked(ctx) }
+    fun isAnythingOwed(ctx: Context): Boolean = synchronized(stateLock) {
+        isA11yOwedLocked(ctx) || isDevOwedLocked(ctx)
+    }
 
     /** Save the currently-enabled non-kept accessibility services and turn them OFF.
      *  If nothing non-kept is currently enabled, leaves saved state and `a11y_owed` untouched so a
      *  post-reboot run never overwrites previously owed services. */
-    fun disableAccessibility(ctx: Context): Boolean = runCatching {
-        ensureMigrated(ctx)
+    fun disableAccessibility(ctx: Context): Boolean = synchronized(stateLock) {
+        disableAccessibilityLocked(ctx)
+    }
+
+    private fun disableAccessibilityLocked(ctx: Context): Boolean = runCatching {
+        ensureMigratedLocked(ctx)
         val p = prefs(ctx)
         val cur = Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty()
         val plan = planDisableAccessibility(
@@ -482,15 +505,19 @@ object GpayFix {
         okStr && okInt
     }.getOrDefault(false)
 
-    fun savedCount(ctx: Context): Int {
-        if (!isA11yOwed(ctx)) return 0
-        return prefs(ctx).getString(KEY_SAVED, "").orEmpty().split(":").count { it.isNotBlank() }
+    fun savedCount(ctx: Context): Int = synchronized(stateLock) {
+        if (!isA11yOwedLocked(ctx)) return@synchronized 0
+        prefs(ctx).getString(KEY_SAVED, "").orEmpty().split(":").count { it.isNotBlank() }
     }
 
     /** Restore accessibility services only if the app owes a restore (`a11y_owed == true`), merging
      *  with anything the user turned on meanwhile. */
-    fun restoreAccessibility(ctx: Context): RestoreResult {
-        ensureMigrated(ctx)
+    fun restoreAccessibility(ctx: Context): RestoreResult = synchronized(stateLock) {
+        restoreAccessibilityLocked(ctx)
+    }
+
+    private fun restoreAccessibilityLocked(ctx: Context): RestoreResult {
+        ensureMigratedLocked(ctx)
         val p = prefs(ctx)
         val owed = p.getBoolean(KEY_A11Y_OWED, false)
         if (!owed) return RestoreResult.Nothing
@@ -503,7 +530,7 @@ object GpayFix {
             val okInt = Settings.Secure.putInt(ctx.contentResolver, A11Y_ENABLED, 1)
             if (okStr && okInt) {
                 p.edit().putBoolean(KEY_A11Y_OWED, false).remove(KEY_SAVED).commit()
-                clearFixIfSettled(ctx)
+                clearFixIfSettledLocked(ctx)
                 Log.i(TAG, "accessibility RESTORED (${plan.restoredCount}) @ ${System.currentTimeMillis()}")
                 RestoreResult.Restored(plan.restoredCount)
             } else RestoreResult.Failed
@@ -512,8 +539,12 @@ object GpayFix {
 
     /** Turn OFF Developer Options + USB debugging + Wireless debugging, recording only flags that
      *  were ON and preserving owed 1s across reboots. */
-    fun disableDevOptions(ctx: Context): Boolean = runCatching {
-        ensureMigrated(ctx)
+    fun disableDevOptions(ctx: Context): Boolean = synchronized(stateLock) {
+        disableDevOptionsLocked(ctx)
+    }
+
+    private fun disableDevOptionsLocked(ctx: Context): Boolean = runCatching {
+        ensureMigratedLocked(ctx)
         val cr = ctx.contentResolver
         val p = prefs(ctx)
         fun g(k: String) = runCatching { Settings.Global.getInt(cr, k, 0) }.getOrDefault(0)
@@ -545,8 +576,12 @@ object GpayFix {
     }.getOrDefault(false)
 
     /** Put Developer Options / debugging back to whatever is owed, in order DEV -> ADB -> ADB_WIFI. */
-    fun restoreDevOptions(ctx: Context): RestoreResult {
-        ensureMigrated(ctx)
+    fun restoreDevOptions(ctx: Context): RestoreResult = synchronized(stateLock) {
+        restoreDevOptionsLocked(ctx)
+    }
+
+    private fun restoreDevOptionsLocked(ctx: Context): RestoreResult {
+        ensureMigratedLocked(ctx)
         val p = prefs(ctx)
         if (!p.getBoolean(KEY_DEV_OWED, false)) return RestoreResult.Nothing
         val cr = ctx.contentResolver
@@ -563,7 +598,7 @@ object GpayFix {
                 .remove(KEY_SAVED_ADB)
                 .remove(KEY_SAVED_ADB_WIFI)
                 .commit()
-            clearFixIfSettled(ctx)
+            clearFixIfSettledLocked(ctx)
             RestoreResult.Restored(0)
         } else {
             RestoreResult.Failed
@@ -572,27 +607,47 @@ object GpayFix {
 
     /** The full "get ready to pay" state: accessibility OFF + Developer Options / debugging OFF. */
     fun disableForPay(ctx: Context, pkg: String? = null) {
-        val pending = fixActiveAt(ctx) != 0L
-        disableAccessibility(ctx)
-        disableDevOptions(ctx)
-        if (isAnythingOwed(ctx)) markFix(ctx, pkg, keepTime = pending)
+        synchronized(stateLock) {
+            val p = prefs(ctx)
+            val nextGen = p.getLong(KEY_FIX_GEN, 0L) + 1L
+            p.edit().putLong(KEY_FIX_GEN, nextGen).commit()
+            val pending = p.getLong(KEY_FIX_AT, 0L) != 0L
+            disableAccessibilityLocked(ctx)
+            disableDevOptionsLocked(ctx)
+            if (isA11yOwedLocked(ctx) || isDevOwedLocked(ctx)) markFixLocked(ctx, pkg, keepTime = pending)
+        }
         if (debugMode(ctx)) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} }
     }
 
     /** Restore everything the fix owes (Developer Options + accessibility). */
     fun restoreAll(ctx: Context): RestoreResult {
-        ensureMigrated(ctx)
-        val a11yOwed = isA11yOwed(ctx)
-        val devOwed = isDevOwed(ctx)
+        val res = synchronized(stateLock) { restoreAllLocked(ctx) }
+        if (debugMode(ctx)) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} }
+        return res
+    }
+
+    /** Atomically restores only if [expectedGen] still matches `fix_generation`; null if aborted. */
+    internal fun restoreAllForGeneration(ctx: Context, expectedGen: Long): RestoreResult? {
+        val res = synchronized(stateLock) {
+            if (prefs(ctx).getLong(KEY_FIX_GEN, 0L) != expectedGen) return null
+            restoreAllLocked(ctx)
+        }
+        if (debugMode(ctx)) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} }
+        return res
+    }
+
+    private fun restoreAllLocked(ctx: Context): RestoreResult {
+        ensureMigratedLocked(ctx)
+        val a11yOwed = isA11yOwedLocked(ctx)
+        val devOwed = isDevOwedLocked(ctx)
         if (!a11yOwed && !devOwed) {
-            clearFixIfSettled(ctx)
+            clearFixIfSettledLocked(ctx)
             return RestoreResult.Nothing
         }
-        val devRes = restoreDevOptions(ctx)
-        val a11yRes = restoreAccessibility(ctx)
+        val devRes = restoreDevOptionsLocked(ctx)
+        val a11yRes = restoreAccessibilityLocked(ctx)
         val res = combineRestoreResults(a11yOwed, a11yRes, devOwed, devRes)
-        clearFixIfSettled(ctx)
-        if (debugMode(ctx)) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} }
+        clearFixIfSettledLocked(ctx)
         return res
     }
 
