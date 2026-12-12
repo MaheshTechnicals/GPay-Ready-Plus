@@ -79,6 +79,10 @@ class CreateShortcutActivity : Activity() {
         val result = Intent().apply {
             putExtra(Intent.EXTRA_SHORTCUT_INTENT, target)
             putExtra(Intent.EXTRA_SHORTCUT_NAME, "GPay Ready Plus")
+            putExtra(
+                Intent.EXTRA_SHORTCUT_ICON_RESOURCE,
+                Intent.ShortcutIconResource.fromContext(this@CreateShortcutActivity, R.mipmap.ic_launcher),
+            )
         }
         setResult(RESULT_OK, result)
     }
