@@ -44,6 +44,7 @@ object GpayFix {
     private const val KEY_FIX_AT = "fix_active_at"
     private const val KEY_FIX_PKG = "fix_active_pkg"
     private const val KEY_FIX_GEN = "fix_generation"
+    private const val KEY_HELD = "fix_held"
     private const val KEY_AUTO = "auto_enabled"
 
     internal val stateLock = Any()
@@ -281,8 +282,15 @@ object GpayFix {
     private fun clearFixLocked(ctx: Context) {
         prefs(ctx).edit().remove(KEY_FIX_AT).remove(KEY_FIX_PKG).commit()
     }
+    fun isHeld(ctx: Context): Boolean = synchronized(stateLock) { prefs(ctx).getBoolean(KEY_HELD, false) }
+    fun setHeld(ctx: Context, held: Boolean) {
+        val _ = synchronized(stateLock) { prefs(ctx).edit().putBoolean(KEY_HELD, held).commit() }
+    }
     private fun clearFixIfSettledLocked(ctx: Context) {
-        if (!isA11yOwedLocked(ctx) && !isDevOwedLocked(ctx)) clearFixLocked(ctx)
+        if (!isA11yOwedLocked(ctx) && !isDevOwedLocked(ctx)) {
+            clearFixLocked(ctx)
+            prefs(ctx).edit().remove(KEY_HELD).commit()
+        }
     }
 
     /** Union of two colon-separated service lists, keeping order and dropping blanks/duplicates. */
@@ -430,6 +438,8 @@ object GpayFix {
 
     internal fun effectiveStaleFixMs(restoreDelayMs: Long, minStaleMs: Long = 45_000L): Long =
         maxOf(minStaleMs, restoreDelayMs + 30_000L)
+
+    internal fun shouldClearHeldOnTargetOpen(restoreOnClose: Boolean): Boolean = restoreOnClose
 
     internal fun removeServiceFromSaved(savedRaw: String, component: String): Pair<String, Boolean> {
         val target = canonicalComponent(component)
@@ -648,6 +658,9 @@ object GpayFix {
             val pending = p.getLong(KEY_FIX_AT, 0L) != 0L
             disableAccessibilityLocked(ctx)
             disableDevOptionsLocked(ctx)
+            if (pkg != null && shouldClearHeldOnTargetOpen(restoreOnClose(ctx, pkg))) {
+                p.edit().remove(KEY_HELD).commit()
+            }
             if (isA11yOwedLocked(ctx) || isDevOwedLocked(ctx)) markFixLocked(ctx, pkg, keepTime = pending)
         }
         if (debugMode(ctx)) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} }
@@ -681,6 +694,7 @@ object GpayFix {
         val devRes = restoreDevOptionsLocked(ctx)
         val a11yRes = restoreAccessibilityLocked(ctx)
         val res = combineRestoreResults(a11yOwed, a11yRes, devOwed, devRes)
+        if (res is RestoreResult.Restored) prefs(ctx).edit().remove(KEY_HELD).commit()
         clearFixIfSettledLocked(ctx)
         return res
     }

@@ -77,12 +77,14 @@ class GpayWatchService : Service() {
             is GpayFix.RestoreResult.Restored -> {
                 retries = 0
                 gaveUp = false
+                held = false
                 if (res.count > 0) Alerts.show(app, "$name closed", "Accessibility is back on", true)
                 else Alerts.show(app, "$name closed", "Everything is back to normal", true)
             }
             GpayFix.RestoreResult.Nothing -> {
                 retries = 0
                 gaveUp = false
+                held = false
             }
             GpayFix.RestoreResult.Failed -> {
                 val decision = decideOnRestoreFailure(retries, System.currentTimeMillis())
@@ -140,6 +142,7 @@ class GpayWatchService : Service() {
             stopSelf(); return START_NOT_STICKY
         }
         running = true
+        held = GpayFix.isHeld(applicationContext)
         if (thread == null) {
             thread = HandlerThread("gpaywatch").apply { start() }
             handler = Handler(thread!!.looper)
@@ -198,7 +201,10 @@ class GpayWatchService : Service() {
             cancelQueuedRestore()
             lastTarget = sawTarget
             armed = true
-            held = false
+            if (GpayFix.shouldClearHeldOnTargetOpen(GpayFix.restoreOnClose(this, sawTarget))) {
+                held = false
+                GpayFix.setHeld(applicationContext, false)
+            }
             gaveUp = false
             retries = 0
             lastTargetAt = now
@@ -214,7 +220,10 @@ class GpayWatchService : Service() {
             lastTargetAt = now
             lastTarget = fg
             armed = true
-            held = false
+            if (GpayFix.shouldClearHeldOnTargetOpen(GpayFix.restoreOnClose(this, fg))) {
+                held = false
+                GpayFix.setHeld(applicationContext, false)
+            }
             gaveUp = false
             retries = 0
             if (!GpayFix.payState(applicationContext).ready) GpayFix.disableForPay(applicationContext, fg)
@@ -242,6 +251,7 @@ class GpayWatchService : Service() {
                 handler.postDelayed(restoreTask, RESTORE_QUEUE_DELAY_MS)
             } else {
                 held = true
+                GpayFix.setHeld(app, true)
                 val name = GpayFix.labelFor(app, leaving)
                 Alerts.show(app, "$name closed", "Accessibility stays off for the next app", true)
             }

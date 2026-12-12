@@ -27,6 +27,9 @@ release needs a `## [x.y.z]` heading below.
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
 
 ### Fixed
+- **Persisted hand-off hold**: the `held` state for apps with "Restore on close" off now survives
+  watcher restarts so the stale fallback does not restore mid-handoff, clearing when a
+  restore-on-close target opens or when settings are restored.
 - **Duplicate open alerts**: deduplicated replayed foreground events from the 2-second `UsageEvents`
   lookback window in `GpayWatchService`.
 - **Accessibility check switches**: treats the secure setting as the source of truth when granted,

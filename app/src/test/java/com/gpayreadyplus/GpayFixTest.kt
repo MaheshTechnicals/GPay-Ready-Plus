@@ -450,4 +450,15 @@ class GpayFixTest {
             lastTargetAt = 1_000L, now = 91_000L, restoreDelayMs = 60_000L,
         ))
     }
+
+    @Test fun heldPersistsAcrossStaleAndClearsOnlyForRestoreOnCloseTargets() {
+        assertTrue(GpayFix.shouldClearHeldOnTargetOpen(restoreOnClose = true))
+        assertFalse(GpayFix.shouldClearHeldOnTargetOpen(restoreOnClose = false))
+
+        // While held = true (after service restart), stale fix must not restore.
+        assertFalse(GpayWatchService.shouldQueueRestore(
+            armed = false, fixAt = 1_000L, held = true, restoreQueued = false, gaveUp = false,
+            lastTargetAt = 1_000L, now = 120_000L,
+        ))
+    }
 }
