@@ -8,22 +8,10 @@
     public static int i(...);
 }
 
-# Strip Kotlin null-check intrinsics (smaller + faster; safe, all callers are Kotlin).
--assumenosideeffects class kotlin.jvm.internal.Intrinsics {
-    public static void checkNotNull(...);
-    public static void checkNotNullParameter(...);
-    public static void checkNotNullExpressionValue(...);
-    public static void checkExpressionValueIsNotNull(...);
-    public static void checkReturnedValueIsNotNull(...);
-    public static void checkFieldIsNotNull(...);
-    public static void throwUninitializedPropertyAccessException(...);
-}
-
 # Aggressive optimization passes + repackage everything into one package.
 -optimizationpasses 5
 -allowaccessmodification
 -repackageclasses ''
--overloadaggressively
 
 # No stack-trace line info / source names needed (shrinks dex). Keep if you want readable crashes:
 #   -keepattributes SourceFile,LineNumberTable

@@ -34,6 +34,8 @@ release needs a `## [x.y.z]` heading below.
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
 
 ### Fixed
+- **Release R8 rules**: removed the risky `kotlin.jvm.internal.Intrinsics` side-effect stripping
+  and `-overloadaggressively` rules from `proguard-rules.pro`.
 - **Icon pack discovery**: declared icon-pack theme intent queries in `AndroidManifest.xml` so
   installed icon packs remain visible on Android 11+.
 - **Home icon picker**: preserves selected app across rotation (`rememberSaveable`), decodes off
