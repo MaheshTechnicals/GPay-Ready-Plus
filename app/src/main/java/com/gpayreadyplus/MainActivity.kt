@@ -532,9 +532,13 @@ private fun HomeScreen(onHowItWorks: () -> Unit) {
                         leading = { GlyphTile(Icons.Filled.Refresh) },
                         trailing = { Chevron() },
                         onClick = {
-                            val n = GpayFix.restoreAfterUse(ctx)
-                            if (n > 0) notify.show("Restored $n service${if (n > 1) "s" else ""}", NoteKind.Success)
-                            else notify.show("Nothing saved to restore yet", NoteKind.Info)
+                            when (val res = GpayFix.restoreAfterUse(ctx)) {
+                                is GpayFix.RestoreResult.Restored ->
+                                    if (res.count > 0) notify.show("Restored ${res.count} service${if (res.count > 1) "s" else ""}", NoteKind.Success)
+                                    else notify.show("Restored Developer options / debugging", NoteKind.Success)
+                                GpayFix.RestoreResult.Nothing -> notify.show("Nothing to restore", NoteKind.Info)
+                                GpayFix.RestoreResult.Failed -> notify.show("Couldn't restore — check adb permission", NoteKind.Warning)
+                            }
                             tick++
                         },
                     )

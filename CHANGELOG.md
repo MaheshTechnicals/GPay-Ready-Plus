@@ -25,6 +25,9 @@ release needs a `## [x.y.z]` heading below.
   setup instead if missing) and restricts `EXTRA_PKG` to selected target apps.
 
 ### Fixed
+- **Restore result reporting**: restore now returns `Restored`, `Nothing`, or `Failed` (including
+  Developer options / debugging failures) so revoked permissions report failure and retry instead of
+  claiming "Everything is back to normal".
 - Owed-state tracking (`a11y_owed` / `dev_owed`) so restore only re-enables accessibility services and
   Developer options / USB / Wireless debugging that the app itself turned off, never overwrites owed
   services or debugging flags across a reboot, merges with services turned on manually while paying, and

@@ -283,6 +283,12 @@ object GpayFix {
 
     // --- pure state-model helpers (unit-tested on JVM) ---
 
+    sealed class RestoreResult {
+        data class Restored(val count: Int) : RestoreResult()
+        data object Nothing : RestoreResult()
+        data object Failed : RestoreResult()
+    }
+
     internal data class MigrationPlan(val a11yOwed: Boolean, val devOwed: Boolean)
     internal data class A11yDisablePlan(
         val nothingToDisable: Boolean,
@@ -348,12 +354,29 @@ object GpayFix {
         savedRaw: String,
         a11yOwed: Boolean,
     ): A11yRestorePlan {
-        if (!a11yOwed || savedRaw.isBlank()) {
+        if (!a11yOwed) {
             return A11yRestorePlan(shouldRestore = false, nextSetting = currentRaw, restoredCount = 0)
+        }
+        if (savedRaw.isBlank()) {
+            return A11yRestorePlan(shouldRestore = true, nextSetting = currentRaw, restoredCount = 0)
         }
         val nextSetting = mergeServices(currentRaw, savedRaw)
         val count = savedRaw.split(":").count { it.isNotBlank() }
         return A11yRestorePlan(shouldRestore = true, nextSetting = nextSetting, restoredCount = count)
+    }
+
+    internal fun combineRestoreResults(
+        a11yOwed: Boolean,
+        a11yRes: RestoreResult,
+        devOwed: Boolean,
+        devRes: RestoreResult,
+    ): RestoreResult {
+        if (!a11yOwed && !devOwed) return RestoreResult.Nothing
+        if ((a11yOwed && a11yRes is RestoreResult.Failed) || (devOwed && devRes is RestoreResult.Failed)) {
+            return RestoreResult.Failed
+        }
+        val count = (a11yRes as? RestoreResult.Restored)?.count ?: 0
+        return RestoreResult.Restored(count)
     }
 
     internal fun planDisableDevOptions(
@@ -465,30 +488,26 @@ object GpayFix {
     }
 
     /** Restore accessibility services only if the app owes a restore (`a11y_owed == true`), merging
-     *  with anything the user turned on meanwhile. Returns how many saved services were restored. */
-    fun restoreAccessibility(ctx: Context): Int {
+     *  with anything the user turned on meanwhile. */
+    fun restoreAccessibility(ctx: Context): RestoreResult {
         ensureMigrated(ctx)
         val p = prefs(ctx)
         val owed = p.getBoolean(KEY_A11Y_OWED, false)
+        if (!owed) return RestoreResult.Nothing
         val saved = p.getString(KEY_SAVED, "").orEmpty()
-        if (!owed) return 0
         return runCatching {
             val cur = Settings.Secure.getString(ctx.contentResolver, ENABLED_A11Y).orEmpty()
             val plan = planRestoreAccessibility(cur, saved, owed)
-            if (!plan.shouldRestore) {
-                p.edit().putBoolean(KEY_A11Y_OWED, false).remove(KEY_SAVED).commit()
-                clearFixIfSettled(ctx)
-                return@runCatching 0
-            }
+            if (plan.restoredCount == 0 || saved.isBlank()) return@runCatching RestoreResult.Failed
             val okStr = Settings.Secure.putString(ctx.contentResolver, ENABLED_A11Y, plan.nextSetting)
             val okInt = Settings.Secure.putInt(ctx.contentResolver, A11Y_ENABLED, 1)
             if (okStr && okInt) {
                 p.edit().putBoolean(KEY_A11Y_OWED, false).remove(KEY_SAVED).commit()
                 clearFixIfSettled(ctx)
                 Log.i(TAG, "accessibility RESTORED (${plan.restoredCount}) @ ${System.currentTimeMillis()}")
-                plan.restoredCount
-            } else 0
-        }.getOrDefault(0)
+                RestoreResult.Restored(plan.restoredCount)
+            } else RestoreResult.Failed
+        }.getOrDefault(RestoreResult.Failed)
     }
 
     /** Turn OFF Developer Options + USB debugging + Wireless debugging, recording only flags that
@@ -526,10 +545,10 @@ object GpayFix {
     }.getOrDefault(false)
 
     /** Put Developer Options / debugging back to whatever is owed, in order DEV -> ADB -> ADB_WIFI. */
-    fun restoreDevOptions(ctx: Context) {
+    fun restoreDevOptions(ctx: Context): RestoreResult {
         ensureMigrated(ctx)
         val p = prefs(ctx)
-        if (!p.getBoolean(KEY_DEV_OWED, false)) return
+        if (!p.getBoolean(KEY_DEV_OWED, false)) return RestoreResult.Nothing
         val cr = ctx.contentResolver
         val needDev = p.getInt(KEY_SAVED_DEV, 0) == 1
         val needAdb = p.getInt(KEY_SAVED_ADB, 0) == 1
@@ -537,7 +556,7 @@ object GpayFix {
         val okDev = if (needDev) runCatching { Settings.Global.putInt(cr, DEV, 1) }.getOrDefault(false) else true
         val okAdb = if (needAdb) runCatching { Settings.Global.putInt(cr, ADB, 1) }.getOrDefault(false) else true
         val okWifi = if (needWifi) runCatching { Settings.Global.putInt(cr, ADB_WIFI, 1) }.getOrDefault(false) else true
-        if (okDev && okAdb && okWifi) {
+        return if (okDev && okAdb && okWifi) {
             p.edit()
                 .putBoolean(KEY_DEV_OWED, false)
                 .remove(KEY_SAVED_DEV)
@@ -545,6 +564,9 @@ object GpayFix {
                 .remove(KEY_SAVED_ADB_WIFI)
                 .commit()
             clearFixIfSettled(ctx)
+            RestoreResult.Restored(0)
+        } else {
+            RestoreResult.Failed
         }
     }
 
@@ -557,13 +579,21 @@ object GpayFix {
         if (debugMode(ctx)) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} }
     }
 
-    /** Restore everything the fix owes (Developer Options + accessibility). Returns a11y count. */
-    fun restoreAll(ctx: Context): Int {
-        restoreDevOptions(ctx)
-        val n = restoreAccessibility(ctx)
+    /** Restore everything the fix owes (Developer Options + accessibility). */
+    fun restoreAll(ctx: Context): RestoreResult {
+        ensureMigrated(ctx)
+        val a11yOwed = isA11yOwed(ctx)
+        val devOwed = isDevOwed(ctx)
+        if (!a11yOwed && !devOwed) {
+            clearFixIfSettled(ctx)
+            return RestoreResult.Nothing
+        }
+        val devRes = restoreDevOptions(ctx)
+        val a11yRes = restoreAccessibility(ctx)
+        val res = combineRestoreResults(a11yOwed, a11yRes, devOwed, devRes)
         clearFixIfSettled(ctx)
         if (debugMode(ctx)) { try { DebugStatus.post(ctx) } catch (_: Throwable) {} }
-        return n
+        return res
     }
 
     /** Restore AFTER using a payment app: BEST-EFFORT nudge the target apps' + Play Services' processes
@@ -573,7 +603,7 @@ object GpayFix {
      *  CAVEAT: on Android 14+, killBackgroundProcesses can only stop THIS app's own process, so it can't
      *  actually kill Google Pay. On modern Android the reliable way to avoid the re-latch is to keep
      *  "restore on close" OFF for Google Pay and clear a latch with a real restart. */
-    fun restoreAfterUse(ctx: Context): Int {
+    fun restoreAfterUse(ctx: Context): RestoreResult {
         targetPackages(ctx).forEach { killBackground(ctx, it) }
         killBackground(ctx, GMS)
         Log.i(TAG, "restoreAfterUse (kill best-effort) @ ${System.currentTimeMillis()}")

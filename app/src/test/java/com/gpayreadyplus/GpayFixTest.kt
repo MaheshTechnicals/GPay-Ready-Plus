@@ -265,4 +265,53 @@ class GpayFixTest {
         assertFalse(GpayFix.canDisableForTarget(openRequested = true, launchable = false))
         assertTrue(GpayFix.canDisableForTarget(openRequested = false, launchable = false))
     }
+
+    @Test fun restoreResultDistinguishesRestoredNothingAndFailed() {
+        // Nothing owed -> Nothing (even if saved list were non-blank).
+        assertEquals(
+            GpayFix.RestoreResult.Nothing,
+            GpayFix.combineRestoreResults(
+                a11yOwed = false, a11yRes = GpayFix.RestoreResult.Restored(2),
+                devOwed = false, devRes = GpayFix.RestoreResult.Nothing,
+            ),
+        )
+        // Owed a11y with blank saved -> planRestoreAccessibility still signals shouldRestore=true,
+        // restoredCount=0 (not "Nothing"), which maps to Failed in restoreAccessibility.
+        val blankSavedOwed = GpayFix.planRestoreAccessibility("", "", a11yOwed = true)
+        assertTrue(blankSavedOwed.shouldRestore)
+        assertEquals(0, blankSavedOwed.restoredCount)
+
+        // Dev failure while a11y succeeded -> overall Failed.
+        assertEquals(
+            GpayFix.RestoreResult.Failed,
+            GpayFix.combineRestoreResults(
+                a11yOwed = true, a11yRes = GpayFix.RestoreResult.Restored(1),
+                devOwed = true, devRes = GpayFix.RestoreResult.Failed,
+            ),
+        )
+        // A11y failure -> overall Failed.
+        assertEquals(
+            GpayFix.RestoreResult.Failed,
+            GpayFix.combineRestoreResults(
+                a11yOwed = true, a11yRes = GpayFix.RestoreResult.Failed,
+                devOwed = false, devRes = GpayFix.RestoreResult.Nothing,
+            ),
+        )
+        // Dev-only restore -> Restored(0).
+        assertEquals(
+            GpayFix.RestoreResult.Restored(0),
+            GpayFix.combineRestoreResults(
+                a11yOwed = false, a11yRes = GpayFix.RestoreResult.Nothing,
+                devOwed = true, devRes = GpayFix.RestoreResult.Restored(0),
+            ),
+        )
+        // Both succeeded -> Restored(2).
+        assertEquals(
+            GpayFix.RestoreResult.Restored(2),
+            GpayFix.combineRestoreResults(
+                a11yOwed = true, a11yRes = GpayFix.RestoreResult.Restored(2),
+                devOwed = true, devRes = GpayFix.RestoreResult.Restored(0),
+            ),
+        )
+    }
 }
