@@ -992,12 +992,25 @@ private fun loadBitmap(ctx: Context, uri: Uri, targetPx: Int = 192): Bitmap? = r
     cropped.copy(Bitmap.Config.ARGB_8888, false)
 }.getOrNull()
 
+internal fun shouldPreSaveTileSlot(sdkInt: Int): Boolean = sdkInt < Build.VERSION_CODES.TIRAMISU
+
+internal fun legacyTileHintMessage(appLabel: String, slot: Int): String =
+    "Add the “$appLabel” tile (GPay Ready Plus #${slot + 1}) from the Quick Settings edit screen"
+
+private fun saveTileSlotAndRefresh(ctx: Context, slot: Int, pkg: String, spec: String, comp: android.content.ComponentName) {
+    GpayFix.setTileSlotApp(ctx, slot, pkg)
+    GpayFix.setTileIcon(ctx, slot, spec)
+    try { android.service.quicksettings.TileService.requestListeningState(ctx, comp) } catch (_: Throwable) {}
+}
+
 private fun addTileForApp(ctx: Context, pkg: String, slot: Int, spec: String, notify: Notifier) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        notify.show("Add the tile from the Quick Settings edit screen", NoteKind.Info); return
-    }
     val label = GpayFix.labelFor(ctx, pkg)
     val comp = SlotTileService.componentFor(ctx, slot)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        saveTileSlotAndRefresh(ctx, slot, pkg, spec, comp)
+        notify.show(legacyTileHintMessage(label, slot), NoteKind.Info)
+        return
+    }
     val icon = TileIcons.forSpec(ctx, pkg, spec)
     runCatching {
         ctx.getSystemService(android.app.StatusBarManager::class.java)?.requestAddTileService(
@@ -1007,9 +1020,7 @@ private fun addTileForApp(ctx: Context, pkg: String, slot: Int, spec: String, no
             val added = android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED
             val already = android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
             if (TileIcons.shouldCommitTileSlot(result, added, already)) {
-                GpayFix.setTileSlotApp(ctx, slot, pkg)
-                GpayFix.setTileIcon(ctx, slot, spec)
-                try { android.service.quicksettings.TileService.requestListeningState(ctx, comp) } catch (_: Throwable) {}
+                saveTileSlotAndRefresh(ctx, slot, pkg, spec, comp)
                 notify.show(
                     if (result == added) "Tile added to Quick Settings" else "Tile updated",
                     NoteKind.Success,

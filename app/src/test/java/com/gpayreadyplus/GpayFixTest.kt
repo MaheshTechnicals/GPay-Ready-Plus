@@ -598,4 +598,15 @@ class GpayFixTest {
         assertTrue(GpayWatchService.shouldContinuePolling(screenOn = false, armed = false, restoreQueued = true))
         assertFalse(GpayWatchService.shouldContinuePolling(screenOn = false, armed = false, restoreQueued = false))
     }
+
+    @Test fun preAndroid13TileFlowPreSavesSlotAndNamesTile() {
+        assertTrue(shouldPreSaveTileSlot(32)) // Android 12L
+        assertTrue(shouldPreSaveTileSlot(28)) // Android 9
+        assertFalse(shouldPreSaveTileSlot(33)) // Android 13
+
+        val hint = legacyTileHintMessage("Google Pay", slot = 2)
+        assertTrue(hint.contains("Google Pay"))
+        assertTrue(hint.contains("#3"))
+        assertTrue(hint.contains("Quick Settings edit screen"))
+    }
 }
