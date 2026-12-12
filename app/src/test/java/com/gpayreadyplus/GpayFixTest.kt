@@ -564,4 +564,12 @@ class GpayFixTest {
         assertTrue(isUniversalApk(multiAbi, hasSplits = false))
         assertTrue(isUniversalApk(emptySet(), hasSplits = false))
     }
+
+    @Test fun heldFixOutsideTargetAppUsesRelaxedPolling() {
+        assertFalse(GpayWatchService.shouldPollFast(armed = false, restoreQueued = false, inTargetApp = false, gaveUp = false))
+        assertTrue(GpayWatchService.shouldPollFast(armed = true, restoreQueued = false, inTargetApp = false, gaveUp = false))
+        assertTrue(GpayWatchService.shouldPollFast(armed = false, restoreQueued = true, inTargetApp = false, gaveUp = false))
+        assertTrue(GpayWatchService.shouldPollFast(armed = false, restoreQueued = false, inTargetApp = true, gaveUp = false))
+        assertFalse(GpayWatchService.shouldPollFast(armed = true, restoreQueued = true, inTargetApp = true, gaveUp = true))
+    }
 }

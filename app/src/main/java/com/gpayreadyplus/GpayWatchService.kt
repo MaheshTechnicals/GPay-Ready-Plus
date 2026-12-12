@@ -116,10 +116,15 @@ class GpayWatchService : Service() {
         }
     }
 
-    /** True when the next few seconds matter: we're in a target app, about to restore, or a fix is pending. */
+    /** True when the next few seconds matter: we're in a target app or armed/queued to restore. */
     private fun busy(): Boolean {
         val fg = currentFg
-        return !gaveUp && (armed || restoreQueued || (fg != null && GpayFix.isTarget(this, fg)) || GpayFix.fixActiveAt(applicationContext) != 0L)
+        return shouldPollFast(
+            armed = armed,
+            restoreQueued = restoreQueued,
+            inTargetApp = fg != null && GpayFix.isTarget(this, fg),
+            gaveUp = gaveUp,
+        )
     }
 
     /** No point polling while the screen is off — nothing can come to the foreground. Pause, and catch
@@ -413,6 +418,13 @@ class GpayWatchService : Service() {
             val stale = fixAt != 0L && !held && now - fixAt >= staleFixMs
             return armed || stale
         }
+        internal fun shouldPollFast(
+            armed: Boolean,
+            restoreQueued: Boolean,
+            inTargetApp: Boolean,
+            gaveUp: Boolean,
+        ): Boolean = !gaveUp && (armed || restoreQueued || inTargetApp)
+
         fun start(ctx: Context) {
             val i = Intent(ctx, GpayWatchService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
